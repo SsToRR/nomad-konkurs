@@ -186,6 +186,8 @@ class BudgetHandler(BaseHTTPRequestHandler):
             file_path = ROOT / "style.css"
         elif path == "/script.js":
             file_path = ROOT / "script.js"
+        elif path == "/assets/eduschoolpro-logo.png":
+            file_path = ROOT / "assets" / "eduschoolpro-logo.png"
         else:
             self.send_json(404, {"error": "Страница не найдена."})
             return
@@ -198,7 +200,10 @@ class BudgetHandler(BaseHTTPRequestHandler):
 
         content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
         self.send_response(200)
-        self.send_header("Content-Type", f"{content_type}; charset=utf-8")
+        if content_type.startswith("image/"):
+            self.send_header("Content-Type", content_type)
+        else:
+            self.send_header("Content-Type", f"{content_type}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()

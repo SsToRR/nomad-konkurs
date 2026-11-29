@@ -4,14 +4,18 @@
 const STORAGE_KEYS = {
   operations: "budget_ibrayev",
   limit: "limit_ibrayev",
+  categoryLimits: "catlimits_ibrayev",
   theme: "theme_ibrayev",
-  nextIncome: "nextincome_ibrayev"
+  cardBalances: "cards_ibrayev"
 };
 
 const CATEGORIES = {
   income: ["Стипендия", "Подработка", "Помощь семьи", "Другое"],
   expense: ["Еда", "Транспорт", "Связь и интернет", "Учёба", "Развлечения", "Другое"]
 };
+
+// Карты: ключ хранится в операции, название показывается в интерфейсе
+const CARDS = { kaspi: "Kaspi", halyk: "Halyk" };
 
 const CATEGORY_COLORS = {
   "Еда": "var(--cat-food)",
@@ -39,9 +43,14 @@ const ui = {
   themeToggle: document.getElementById("theme-toggle"),
   summary: document.getElementById("summary"),
   totalBalance: document.getElementById("total-balance"),
+  monthBalance: document.getElementById("month-balance"),
+  cardKaspi: document.getElementById("card-kaspi"),
+  cardHalyk: document.getElementById("card-halyk"),
   totalIncome: document.getElementById("total-income"),
   totalExpense: document.getElementById("total-expense"),
   limitBadge: document.getElementById("limit-badge"),
+  kaspiBalance: document.getElementById("kaspi-balance"),
+  halykBalance: document.getElementById("halyk-balance"),
   limitInput: document.getElementById("limit-input"),
   limitPercent: document.getElementById("limit-percent"),
   limitProgress: document.getElementById("limit-progress"),
@@ -50,12 +59,13 @@ const ui = {
   limitRest: document.getElementById("limit-rest"),
   limitWarning: document.getElementById("limit-warning"),
   limitWarningText: document.getElementById("limit-warning-text"),
-  dailyText: document.getElementById("daily-text"),
-  dailyHint: document.getElementById("daily-hint"),
-  nextIncomeInput: document.getElementById("next-income-input"),
-  quickForm: document.getElementById("quick-form"),
-  quickInput: document.getElementById("quick-input"),
-  quickError: document.getElementById("quick-error"),
+  catLimitForm: document.getElementById("cat-limit-form"),
+  catLimitSelect: document.getElementById("cat-limit-select"),
+  catLimitInput: document.getElementById("cat-limit-input"),
+  catLimitSubmit: document.getElementById("cat-limit-submit"),
+  catLimitError: document.getElementById("cat-limit-error"),
+  catLimitList: document.getElementById("cat-limit-list"),
+  catLimitEmpty: document.getElementById("cat-limit-empty"),
   formCard: document.getElementById("form-card"),
   formTitle: document.getElementById("form-title"),
   editBadge: document.getElementById("edit-badge"),
@@ -97,8 +107,9 @@ const ui = {
 };
 
 let operations = [];
+let cardStartBalances = { kaspi: 0, halyk: 0 }; // деньги на картах до всех операций
 let limitAmount = 0;
-let nextIncomeDate = "";
+let categoryLimits = {}; // например { "Еда": 15000, "Развлечения": 5000 }
 let editingId = null;
 let assistantHistory = [];
 let assistantBusy = false;
@@ -200,6 +211,7 @@ function normalizeOperations(items) {
       amount,
       category,
       date,
+      card: CARDS[item.card] ? item.card : "kaspi", // у старых операций карты нет — считаем Kaspi
       note: typeof item.note === "string" ? item.note.slice(0, 100) : ""
     };
   });
@@ -226,8 +238,28 @@ function loadPreferences() {
   const savedLimit = Number(readStorage(STORAGE_KEYS.limit));
   limitAmount = Number.isFinite(savedLimit) && savedLimit > 0 ? savedLimit : 0;
 
-  const savedDate = readStorage(STORAGE_KEYS.nextIncome);
-  nextIncomeDate = isValidDate(savedDate) ? savedDate : "";
+  categoryLimits = loadCategoryLimits();
+}
+
+// Оставляем только известные категории расходов с суммой больше нуля
+function loadCategoryLimits() {
+  const result = {};
+  try {
+    const saved = JSON.parse(readStorage(STORAGE_KEYS.categoryLimits) || "{}");
+    CATEGORIES.expense.forEach((category) => {
+      const amount = Number(saved[category]);
+      if (Number.isFinite(amount) && amount > 0) result[category] = amount;
+    });
+  } catch {
+    return {};
+  }
+  return result;
+}
+
+function saveCategoryLimits() {
+  const saved = writeStorage(STORAGE_KEYS.categoryLimits, JSON.stringify(categoryLimits));
+  if (!saved) setDataMessage("Не удалось сохранить лимиты категорий в этом браузере.");
+  return saved;
 }
 
 function getSavedTheme() {
@@ -250,6 +282,46 @@ function setTheme(theme, save = false) {
 
 function setDataMessage(message) {
   ui.dataMessage.textContent = message;
+}
+
+// Начальные суммы на картах (до всех операций): { kaspi: 15000, halyk: 5000 }
+function loadCardBalances() {
+  let saved = {};
+  try {
+    saved = JSON.parse(readStorage(STORAGE_KEYS.cardBalances) || "{}") || {};
+  } catch {
+    saved = {};
+  }
+  Object.keys(CARDS).forEach((card) => {
+    const amount = Number(saved[card]);
+    cardStartBalances[card] = Number.isFinite(amount) ? amount : 0;
+  });
+}
+
+function saveCardBalances() {
+  const saved = writeStorage(STORAGE_KEYS.cardBalances, JSON.stringify(cardStartBalances));
+  if (!saved) setDataMessage("Не удалось сохранить балансы карт в этом браузере.");
+  return saved;
+}
+
+// Текущий баланс карты = начальная сумма + доходы − расходы по этой карте (за всё время)
+function calcCardBalances() {
+  const balances = { ...cardStartBalances };
+  operations.forEach((item) => {
+    balances[item.card] += item.type === "income" ? item.amount : -item.amount;
+  });
+  return balances;
+}
+
+// Пользователь вводит, сколько сейчас на карте. Начальную сумму подбираем так,
+// чтобы вместе с операциями получилось ровно введённое число.
+function setCardBalance(card, input) {
+  const value = Number(input.value);
+  if (input.value === "" || !Number.isFinite(value)) return;
+  const current = calcCardBalances()[card];
+  cardStartBalances[card] += value - current;
+  saveCardBalances();
+  renderAll();
 }
 
 function formatMoney(value) {
@@ -330,9 +402,20 @@ function calcCategoryTotals(list) {
     .sort((left, right) => right.amount - left.amount);
 }
 
+function getSelectedCard() {
+  return ui.cardHalyk.checked ? "halyk" : "kaspi";
+}
+
 function renderTotals() {
   const totals = calcTotals(getFilteredOperations());
-  ui.totalBalance.textContent = formatMoney(totals.balance);
+  const cards = calcCardBalances();
+
+  // Поле, в котором пользователь сейчас печатает, не перезаписываем
+  if (document.activeElement !== ui.kaspiBalance) ui.kaspiBalance.value = String(cards.kaspi);
+  if (document.activeElement !== ui.halykBalance) ui.halykBalance.value = String(cards.halyk);
+
+  ui.totalBalance.textContent = formatMoney(cards.kaspi + cards.halyk);
+  ui.monthBalance.textContent = `${totals.balance > 0 ? "+" : ""}${formatMoney(totals.balance)}`;
   ui.totalIncome.textContent = formatMoney(totals.income);
   ui.totalExpense.textContent = formatMoney(totals.expense);
 }
@@ -377,7 +460,7 @@ function renderList() {
   ui.opsEmptyTitle.textContent = operations.length ? "За выбранный месяц операций нет" : "Операций пока нет";
   ui.opsEmptyText.textContent = operations.length
     ? "Выберите другой месяц или добавьте новую операцию."
-    : "Добавьте первую операцию через форму или быстрый ввод. Можно загрузить пример.";
+    : "Добавьте первую операцию через форму. Можно загрузить пример.";
   ui.demoDataBtn.hidden = operations.length > 0;
 
   list.forEach((operation) => {
@@ -387,14 +470,20 @@ function renderList() {
     const icon = document.createElement("span");
     icon.className = `op__icon op__icon--${operation.type}`;
     icon.setAttribute("aria-hidden", "true");
-    icon.textContent = operation.type === "income" ? "+" : "−";
+    // Доход — стрелка вверх, расход — стрелка вниз (как в главной карточке)
+    const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    arrow.classList.add("icon");
+    const arrowUse = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    arrowUse.setAttribute("href", operation.type === "income" ? "#i-up" : "#i-down");
+    arrow.append(arrowUse);
+    icon.append(arrow);
 
     const details = document.createElement("div");
     details.className = "op__details";
 
     const date = document.createElement("span");
     date.className = "op__date";
-    date.textContent = formatDate(operation.date);
+    date.textContent = `${formatDate(operation.date)} · ${CARDS[operation.card]}`;
 
     const category = document.createElement("span");
     category.className = "op__cat";
@@ -507,37 +596,64 @@ function renderLimit() {
   if (exceeded) ui.limitWarningText.textContent = `Лимит превышен на ${formatMoney(spent - limitAmount)}.`;
 }
 
-function renderDailyBudget() {
-  if (document.activeElement !== ui.nextIncomeInput) ui.nextIncomeInput.value = nextIncomeDate;
+function renderCategoryLimits() {
+  const spentByCategory = new Map(
+    calcCategoryTotals(getFilteredOperations()).map((item) => [item.category, item.amount])
+  );
+  const limited = CATEGORIES.expense.filter((category) => categoryLimits[category] > 0);
 
-  if (limitAmount <= 0) {
-    ui.dailyText.textContent = "Укажите лимит, чтобы рассчитать дневной бюджет.";
-    ui.dailyHint.textContent = "Расчёт использует остаток лимита за выбранный месяц.";
-    return;
-  }
+  ui.catLimitList.replaceChildren();
+  ui.catLimitEmpty.hidden = limited.length > 0;
+  ui.catLimitSubmit.textContent = categoryLimits[ui.catLimitSelect.value] ? "Изменить" : "Задать";
 
-  const targetDate = parseLocalDate(nextIncomeDate);
-  if (!targetDate) {
-    ui.dailyText.textContent = "Укажите дату следующего поступления";
-    ui.dailyHint.textContent = "Расчёт использует остаток лимита за выбранный месяц.";
-    return;
-  }
+  limited.forEach((category) => {
+    const limit = categoryLimits[category];
+    const spent = spentByCategory.get(category) || 0;
+    const progressValue = Math.min(100, (spent / limit) * 100);
+    const exceeded = spent > limit;
 
-  const today = parseLocalDate(todayLocal());
-  const targetUtc = Date.UTC(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
-  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  const daysLeft = Math.ceil((targetUtc - todayUtc) / 86400000);
-  if (daysLeft <= 0) {
-    ui.dailyText.textContent = "Укажите будущую дату поступления.";
-    ui.dailyHint.textContent = "Дата должна быть позже сегодняшней.";
-    return;
-  }
+    const row = document.createElement("li");
+    row.className = exceeded ? "cat-limit cat-limit--over" : "cat-limit";
 
-  const expenses = calcTotals(getFilteredOperations()).expense;
-  const remaining = Math.max(0, limitAmount - expenses);
-  const perDay = remaining / daysLeft;
-  ui.dailyText.textContent = `${formatMoney(perDay)} в день`;
-  ui.dailyHint.textContent = `${formatMoney(remaining)} на ${daysLeft} дн. до поступления`;
+    const head = document.createElement("div");
+    head.className = "cat-limit__head";
+
+    const name = document.createElement("span");
+    name.className = "cat-limit__name";
+    const nameText = document.createElement("span");
+    nameText.className = "cat-limit__label";
+    nameText.textContent = category;
+    name.append(createCategoryIcon(category), nameText);
+
+    const amount = document.createElement("span");
+    amount.className = "cat-limit__amount";
+    amount.textContent = `${formatMoney(spent)} из ${formatMoney(limit)}`;
+
+    const deleteButton = createIconButton("delete-limit", `Убрать лимит: ${category}`, "i-close");
+    deleteButton.dataset.category = category;
+    head.append(name, amount, deleteButton);
+
+    const progress = document.createElement("div");
+    progress.className = exceeded ? "progress progress--over" : "progress";
+    progress.setAttribute("role", "progressbar");
+    progress.setAttribute("aria-label", `Использовано лимита: ${category}`);
+    progress.setAttribute("aria-valuemin", "0");
+    progress.setAttribute("aria-valuemax", "100");
+    progress.setAttribute("aria-valuenow", String(Math.round(progressValue)));
+    const bar = document.createElement("span");
+    bar.className = "progress__bar";
+    bar.style.setProperty("--value", String(progressValue));
+    progress.append(bar);
+
+    const status = document.createElement("p");
+    status.className = "cat-limit__status";
+    status.textContent = exceeded
+      ? `Превышен на ${formatMoney(spent - limit)}`
+      : `Осталось ${formatMoney(limit - spent)}`;
+
+    row.append(head, progress, status);
+    ui.catLimitList.append(row);
+  });
 }
 
 function renderAll() {
@@ -545,7 +661,7 @@ function renderAll() {
   renderList();
   renderCategories();
   renderLimit();
-  renderDailyBudget();
+  renderCategoryLimits();
 }
 
 function clearForm() {
@@ -600,6 +716,8 @@ function beginEdit(id) {
   ui.typeIncome.checked = operation.type === "income";
   ui.typeExpense.checked = operation.type === "expense";
   updateCategoryOptions(operation.category);
+  ui.cardKaspi.checked = operation.card === "kaspi";
+  ui.cardHalyk.checked = operation.card === "halyk";
   ui.amountInput.value = String(operation.amount);
   ui.dateInput.value = operation.date;
   ui.noteInput.value = operation.note;
@@ -630,84 +748,12 @@ function submitOperation(event) {
     amount,
     category,
     date: isValidDate(ui.dateInput.value) ? ui.dateInput.value : todayLocal(),
+    card: getSelectedCard(),
     note: ui.noteInput.value.trim().slice(0, 100)
   };
 
   if (editingId === null) addOperation(data);
   else updateOperation(editingId, data);
-}
-
-function getQuickCategory(text) {
-  const value = text.toLocaleLowerCase("ru-RU");
-  const incomeCategories = [
-    { pattern: /стипенд/, category: "Стипендия" },
-    { pattern: /подработ|зарплат|аванс/, category: "Подработка" },
-    { pattern: /помощ|родител|семь/, category: "Помощь семьи" }
-  ];
-  const income = incomeCategories.find((item) => item.pattern.test(value));
-  if (income) return { type: "income", category: income.category };
-
-  const expenseCategories = [
-    { pattern: /еда|обед|ужин|завтрак|продукт|кафе|кофе|пицц/, category: "Еда" },
-    { pattern: /такси|проезд|автобус|метро|транспорт/, category: "Транспорт" },
-    { pattern: /связь|интернет|телефон|мобильн/, category: "Связь и интернет" },
-    { pattern: /учеб|учёб|учебник|книг|курс/, category: "Учёба" },
-    { pattern: /кино|развлеч|концерт|игр|театр/, category: "Развлечения" }
-  ];
-  const expense = expenseCategories.find((item) => item.pattern.test(value));
-  return { type: "expense", category: expense ? expense.category : "Другое" };
-}
-
-function parseQuickEntry(value) {
-  const text = value.trim();
-  const amountMatch = /\d+(?:[ \u00a0]\d{3})*(?:[.,]\d+)?/.exec(text);
-  if (!amountMatch) return { error: "Напишите название операции и сумму, например: обед 1800." };
-  if (/[-−]\s*$/.test(text.slice(0, amountMatch.index))) {
-    return { error: "Сумма должна быть положительным числом." };
-  }
-
-  const amount = Number(amountMatch[0].replace(/[ \u00a0]/g, "").replace(",", "."));
-  if (!Number.isFinite(amount) || amount <= 0) return { error: "Сумма должна быть больше нуля." };
-
-  let date = todayLocal();
-  const dateWord = /(?:^|[\s,])(вчера|сегодня)(?=$|[\s,])/i.exec(text);
-  if (dateWord && dateWord[1].toLocaleLowerCase("ru-RU") === "вчера") {
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    date = formatDateInput(yesterday);
-  }
-
-  const description = `${text.slice(0, amountMatch.index)} ${text.slice(amountMatch.index + amountMatch[0].length)}`
-    .replace(/(?:^|[\s,])(вчера|сегодня)(?=$|[\s,])/gi, " ")
-    .replace(/[,:;]+/g, " ")
-    .trim();
-  const { type, category } = getQuickCategory(description);
-
-  return {
-    operation: {
-      type,
-      amount,
-      category,
-      date,
-      note: description.slice(0, 100)
-    }
-  };
-}
-
-function submitQuickEntry(event) {
-  event.preventDefault();
-  const result = parseQuickEntry(ui.quickInput.value);
-  if (result.error) {
-    ui.quickError.textContent = result.error;
-    ui.quickInput.setAttribute("aria-invalid", "true");
-    ui.quickInput.focus();
-    return;
-  }
-
-  ui.quickError.textContent = "";
-  ui.quickInput.removeAttribute("aria-invalid");
-  ui.quickInput.value = "";
-  addOperation(result.operation);
 }
 
 function saveLimit(announce = false) {
@@ -721,14 +767,50 @@ function saveLimit(announce = false) {
   else if (announce) setDataMessage(limitAmount > 0 ? "Лимит сохранён." : "Лимит очищен.");
 }
 
-function saveNextIncomeDate() {
-  nextIncomeDate = isValidDate(ui.nextIncomeInput.value) ? ui.nextIncomeInput.value : "";
-  const saved = nextIncomeDate
-    ? writeStorage(STORAGE_KEYS.nextIncome, nextIncomeDate)
-    : removeStorage(STORAGE_KEYS.nextIncome);
+function fillCategoryLimitOptions() {
+  CATEGORIES.expense.forEach((category) => {
+    const option = document.createElement("option");
+    option.value = category;
+    option.textContent = category;
+    ui.catLimitSelect.append(option);
+  });
+}
+
+// При выборе категории подставляем её текущий лимит, чтобы его было легко изменить
+function showSelectedCategoryLimit() {
+  const limit = categoryLimits[ui.catLimitSelect.value];
+  ui.catLimitInput.value = limit ? String(limit) : "";
+  ui.catLimitError.textContent = "";
+  ui.catLimitInput.removeAttribute("aria-invalid");
+  ui.catLimitSubmit.textContent = limit ? "Изменить" : "Задать";
+}
+
+function submitCategoryLimit(event) {
+  event.preventDefault();
+  const category = ui.catLimitSelect.value;
+  const amount = Number(ui.catLimitInput.value);
+  if (!CATEGORIES.expense.includes(category)) return;
+  if (!ui.catLimitInput.value || !Number.isFinite(amount) || amount <= 0) {
+    ui.catLimitError.textContent = "Введите сумму лимита больше нуля.";
+    ui.catLimitInput.setAttribute("aria-invalid", "true");
+    ui.catLimitInput.focus();
+    return;
+  }
+
+  categoryLimits[category] = amount;
+  const saved = saveCategoryLimits();
+  ui.catLimitInput.value = "";
   renderAll();
-  if (!saved) setDataMessage("Не удалось сохранить дату поступления.");
-  else setDataMessage("Дата следующего поступления сохранена.");
+  if (saved) setDataMessage(`Лимит для категории «${category}» сохранён.`);
+}
+
+function deleteCategoryLimit(category) {
+  if (!categoryLimits[category]) return;
+  delete categoryLimits[category];
+  const saved = saveCategoryLimits();
+  if (ui.catLimitSelect.value === category) ui.catLimitInput.value = "";
+  renderAll();
+  if (saved) setDataMessage(`Лимит для категории «${category}» убран.`);
 }
 
 function getDemoDate(day, monthOffset = 0) {
@@ -740,26 +822,32 @@ function getDemoDate(day, monthOffset = 0) {
 function addDemoData() {
   if (operations.length) return;
 
+  // Стипендия приходит на Kaspi, подработка — на Halyk; расходы идут с обеих карт
   const samples = [
-    { type: "income", amount: 45000, category: "Стипендия", date: getDemoDate(5), note: "Месячная стипендия" },
-    { type: "income", amount: 18000, category: "Подработка", date: getDemoDate(18), note: "Смена в выходной" },
-    { type: "expense", amount: 4200, category: "Еда", date: getDemoDate(6), note: "Обед и продукты" },
-    { type: "expense", amount: 1500, category: "Транспорт", date: getDemoDate(9), note: "Проезд" },
-    { type: "expense", amount: 5800, category: "Учёба", date: getDemoDate(11), note: "Учебные материалы" },
-    { type: "expense", amount: 2400, category: "Связь и интернет", date: getDemoDate(13), note: "Мобильная связь" },
-    { type: "expense", amount: 3600, category: "Развлечения", date: getDemoDate(21), note: "Кино с друзьями" },
-    { type: "expense", amount: 2800, category: "Еда", date: getDemoDate(25), note: "Ужин" },
-    { type: "expense", amount: 3100, category: "Еда", date: getDemoDate(18, -1), note: "Покупки в прошлом месяце" }
+    { type: "expense", amount: 3100, category: "Еда", date: getDemoDate(18, -1), card: "kaspi", note: "Продукты" },
+    { type: "expense", amount: 9000, category: "Учёба", date: getDemoDate(22, -1), card: "halyk", note: "Курс английского" },
+    { type: "income", amount: 45000, category: "Стипендия", date: getDemoDate(5), card: "kaspi", note: "Месячная стипендия" },
+    { type: "income", amount: 18000, category: "Подработка", date: getDemoDate(18), card: "halyk", note: "Смена в выходной" },
+    { type: "income", amount: 10000, category: "Помощь семьи", date: getDemoDate(10), card: "kaspi", note: "Перевод от родителей" },
+    { type: "expense", amount: 4200, category: "Еда", date: getDemoDate(6), card: "kaspi", note: "Обед и продукты" },
+    { type: "expense", amount: 1500, category: "Транспорт", date: getDemoDate(9), card: "kaspi", note: "Проезд на месяц" },
+    { type: "expense", amount: 5800, category: "Учёба", date: getDemoDate(11), card: "halyk", note: "Учебные материалы" },
+    { type: "expense", amount: 2400, category: "Связь и интернет", date: getDemoDate(13), card: "kaspi", note: "Мобильная связь" },
+    { type: "expense", amount: 3600, category: "Развлечения", date: getDemoDate(21), card: "halyk", note: "Кино с друзьями" },
+    { type: "expense", amount: 2800, category: "Еда", date: getDemoDate(25), card: "kaspi", note: "Ужин в кафе" },
+    { type: "expense", amount: 1200, category: "Другое", date: getDemoDate(27), card: "halyk", note: "Канцелярия" }
   ];
 
   operations = normalizeOperations(samples.map((item, index) => ({ id: index + 1, ...item })));
+  cardStartBalances = { kaspi: 8000, halyk: 12000 };
+  saveCardBalances();
   if (limitAmount === 0) {
     limitAmount = 50000;
     writeStorage(STORAGE_KEYS.limit, String(limitAmount));
   }
-  if (!nextIncomeDate) {
-    nextIncomeDate = dateInMonthOffset(1, 5);
-    writeStorage(STORAGE_KEYS.nextIncome, nextIncomeDate);
+  if (Object.keys(categoryLimits).length === 0) {
+    categoryLimits = { "Еда": 6000, "Развлечения": 5000 };
+    saveCategoryLimits();
   }
 
   const saved = saveOperations();
@@ -941,22 +1029,30 @@ ui.themeToggle.addEventListener("click", () => {
   setTheme(nextTheme, true);
 });
 
-ui.monthFilter.addEventListener("input", renderAll);
 ui.typeIncome.addEventListener("change", () => updateCategoryOptions());
 ui.typeExpense.addEventListener("change", () => updateCategoryOptions());
 ui.opForm.addEventListener("submit", submitOperation);
-ui.quickForm.addEventListener("submit", submitQuickEntry);
 ui.amountInput.addEventListener("input", () => {
   if (ui.amountError.textContent) setAmountError("");
 });
-ui.quickInput.addEventListener("input", () => {
-  ui.quickError.textContent = "";
-  ui.quickInput.removeAttribute("aria-invalid");
-});
 ui.cancelBtn.addEventListener("click", clearForm);
 ui.limitInput.addEventListener("input", () => saveLimit());
+ui.kaspiBalance.addEventListener("input", () => setCardBalance("kaspi", ui.kaspiBalance));
+ui.halykBalance.addEventListener("input", () => setCardBalance("halyk", ui.halykBalance));
+// Когда пользователь ушёл из поля, показываем точный текущий баланс
+ui.kaspiBalance.addEventListener("blur", renderTotals);
+ui.halykBalance.addEventListener("blur", renderTotals);
 ui.limitInput.addEventListener("change", () => saveLimit(true));
-ui.nextIncomeInput.addEventListener("change", saveNextIncomeDate);
+ui.catLimitForm.addEventListener("submit", submitCategoryLimit);
+ui.catLimitSelect.addEventListener("change", showSelectedCategoryLimit);
+ui.catLimitInput.addEventListener("input", () => {
+  ui.catLimitError.textContent = "";
+  ui.catLimitInput.removeAttribute("aria-invalid");
+});
+ui.catLimitList.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-action='delete-limit']");
+  if (button) deleteCategoryLimit(button.dataset.category);
+});
 ui.demoDataBtn.addEventListener("click", addDemoData);
 ui.exportBtn.addEventListener("click", exportOperations);
 ui.importBtn.addEventListener("click", () => ui.importFile.click());
@@ -977,7 +1073,7 @@ ui.opsList.addEventListener("click", (event) => {
 const fab = document.getElementById("fab");
 fab.addEventListener("click", () => {
   ui.formCard.scrollIntoView({ behavior: "smooth", block: "start" });
-  setTimeout(() => ui.quickInput.focus({ preventScroll: true }), 350);
+  setTimeout(() => ui.amountInput.focus({ preventScroll: true }), 350);
 });
 
 ui.assistantLauncher.addEventListener("click", () => setAssistantOpen(true));
@@ -1021,12 +1117,451 @@ if (navTargets.length) {
   window.addEventListener("resize", updateActiveNav);
 }
 
+// ---------- Красивые выпадающие списки и календарь ----------
+// Настоящие <select> и <input type="date"> остаются в форме, но скрыты.
+// Код приложения по-прежнему читает и задаёт их value, а красивая кнопка
+// рядом только показывает значение и меняет его.
+
+const MONTH_NAMES = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+  "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+const WEEKDAY_NAMES = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
+// Вызывает onChange, когда код меняет element.value (событие при этом не приходит)
+function watchValue(element, onChange) {
+  const native = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value");
+  Object.defineProperty(element, "value", {
+    configurable: true,
+    get() { return native.get.call(this); },
+    set(newValue) {
+      native.set.call(this, newValue);
+      onChange();
+    }
+  });
+}
+
+// Подпись <label for="..."> теперь указывает на красивую кнопку
+function moveLabel(nativeId, button) {
+  button.id = `${nativeId}-button`;
+  const label = document.querySelector(`label[for="${nativeId}"]`);
+  if (label) label.htmlFor = button.id;
+}
+
+// Скрываем настоящее поле от мыши, клавиатуры и экранного диктора
+function hideNative(element) {
+  element.classList.add("visually-hidden");
+  element.tabIndex = -1;
+  element.setAttribute("aria-hidden", "true");
+}
+
+// Сообщаем остальному коду, что значение изменилось
+function notifyChange(element) {
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+  element.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+// Если снизу не хватает места, открываем окно вверх
+function placePopup(holder, popup) {
+  const rect = holder.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - rect.bottom;
+  holder.classList.toggle("is-up", spaceBelow < popup.offsetHeight + 16 && rect.top > spaceBelow);
+}
+
+let openPopupClose = null;
+
+function closeOpenPopup() {
+  if (openPopupClose) openPopupClose();
+}
+
+document.addEventListener("click", (event) => {
+  if (openPopupClose && !event.target.closest(".dropdown, .datepicker")) closeOpenPopup();
+});
+
+function enhanceSelect(select) {
+  const holder = select.closest(".select-wrap");
+  holder.classList.add("dropdown");
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "input dropdown__button";
+  button.setAttribute("aria-haspopup", "listbox");
+  button.setAttribute("aria-expanded", "false");
+
+  const list = document.createElement("ul");
+  list.className = "dropdown__list";
+  list.id = `${select.id}-list`;
+  list.tabIndex = -1;
+  list.setAttribute("role", "listbox");
+  button.setAttribute("aria-controls", list.id);
+
+  moveLabel(select.id, button);
+  hideNative(select);
+  holder.append(button, list);
+
+  let activeIndex = 0;
+
+  function render() {
+    list.replaceChildren();
+    Array.from(select.options).forEach((option, index) => {
+      const item = document.createElement("li");
+      item.className = "dropdown__option";
+      item.id = `${select.id}-option-${index}`;
+      item.dataset.index = String(index);
+      item.textContent = option.textContent;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(index === select.selectedIndex));
+      item.style.setProperty("--d", index);
+      list.append(item);
+    });
+    const selected = select.options[select.selectedIndex];
+    button.textContent = selected ? selected.textContent : "";
+  }
+
+  function setActive(index) {
+    const items = list.children;
+    if (!items.length) return;
+    activeIndex = (index + items.length) % items.length;
+    Array.from(items).forEach((item, i) => item.classList.toggle("is-active", i === activeIndex));
+    list.setAttribute("aria-activedescendant", items[activeIndex].id);
+    items[activeIndex].scrollIntoView({ block: "nearest" });
+  }
+
+  function close(returnFocus = false) {
+    holder.classList.remove("is-open");
+    button.setAttribute("aria-expanded", "false");
+    if (openPopupClose === close) openPopupClose = null;
+    if (returnFocus) button.focus();
+  }
+
+  function open() {
+    closeOpenPopup();
+    render();
+    holder.classList.add("is-open");
+    button.setAttribute("aria-expanded", "true");
+    placePopup(holder, list);
+    openPopupClose = close;
+    setActive(Math.max(select.selectedIndex, 0));
+    list.focus();
+  }
+
+  function choose(index) {
+    const changed = select.selectedIndex !== index;
+    select.selectedIndex = index;
+    render();
+    close(true);
+    if (changed) notifyChange(select);
+  }
+
+  button.addEventListener("click", () => {
+    if (holder.classList.contains("is-open")) close();
+    else open();
+  });
+  button.addEventListener("keydown", (event) => {
+    if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) {
+      event.preventDefault();
+      open();
+    }
+  });
+  list.addEventListener("click", (event) => {
+    const item = event.target.closest(".dropdown__option");
+    if (item) choose(Number(item.dataset.index));
+  });
+  list.addEventListener("mousemove", (event) => {
+    const item = event.target.closest(".dropdown__option");
+    if (item && Number(item.dataset.index) !== activeIndex) setActive(Number(item.dataset.index));
+  });
+  list.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") setActive(activeIndex + 1);
+    else if (event.key === "ArrowUp") setActive(activeIndex - 1);
+    else if (event.key === "Home") setActive(0);
+    else if (event.key === "End") setActive(list.children.length - 1);
+    else if (event.key === "Enter" || event.key === " ") choose(activeIndex);
+    else if (event.key === "Escape") { event.stopPropagation(); close(true); }
+    else if (event.key === "Tab") close();
+    else return;
+    event.preventDefault();
+  });
+
+  // Список категорий меняется при смене типа операции — перерисовываем
+  new MutationObserver(render).observe(select, { childList: true });
+  watchValue(select, render);
+  if (select.form) select.form.addEventListener("reset", () => setTimeout(render));
+  render();
+}
+
+function enhanceDateInput(input) {
+  const holder = document.createElement("div");
+  holder.className = "datepicker";
+  input.before(holder);
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "input datepicker__button";
+  button.setAttribute("aria-haspopup", "dialog");
+  button.setAttribute("aria-expanded", "false");
+  button.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>';
+  const buttonText = document.createElement("span");
+  button.append(buttonText);
+
+  const popup = document.createElement("div");
+  popup.className = "datepicker__popup";
+  popup.setAttribute("role", "dialog");
+  popup.setAttribute("aria-label", "Выбор даты");
+  popup.innerHTML = `
+    <div class="datepicker__head">
+      <button class="datepicker__nav" type="button" data-step="-1" aria-label="Предыдущий месяц">‹</button>
+      <p class="datepicker__title" aria-live="polite"></p>
+      <button class="datepicker__nav" type="button" data-step="1" aria-label="Следующий месяц">›</button>
+    </div>
+    <div class="datepicker__weekdays" aria-hidden="true">${WEEKDAY_NAMES.map((day) => `<span>${day}</span>`).join("")}</div>
+    <div class="datepicker__days"></div>
+    <div class="datepicker__foot">
+      <button class="datepicker__link" type="button" data-action="today">Сегодня</button>
+      <button class="datepicker__link" type="button" data-action="clear">Очистить</button>
+    </div>`;
+
+  moveLabel(input.id, button);
+  hideNative(input);
+  holder.append(input, button, popup);
+
+  const title = popup.querySelector(".datepicker__title");
+  const daysGrid = popup.querySelector(".datepicker__days");
+  let viewYear = 0;
+  let viewMonth = 0;
+
+  function showValue() {
+    const date = parseLocalDate(input.value);
+    // Короткая запись: «29 нояб.», год показываем только если он не текущий
+    const options = { day: "numeric", month: "short" };
+    if (date && date.getFullYear() !== new Date().getFullYear()) options.year = "numeric";
+    buttonText.textContent = date ? date.toLocaleDateString("ru-RU", options) : "Выберите дату";
+    button.classList.toggle("is-empty", !date);
+  }
+
+  function renderDays(direction = 0) {
+    title.textContent = `${MONTH_NAMES[viewMonth]} ${viewYear}`;
+    daysGrid.replaceChildren();
+
+    // Неделя начинается с понедельника: getDay() 0 = воскресенье
+    const firstWeekday = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const today = todayLocal();
+
+    for (let i = 0; i < firstWeekday; i += 1) daysGrid.append(document.createElement("span"));
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const value = formatDateInput(new Date(viewYear, viewMonth, day));
+      const dayButton = document.createElement("button");
+      dayButton.type = "button";
+      dayButton.className = "datepicker__day";
+      dayButton.textContent = String(day);
+      dayButton.dataset.value = value;
+      dayButton.classList.toggle("is-today", value === today);
+      dayButton.classList.toggle("is-selected", value === input.value);
+      if (value === input.value) dayButton.setAttribute("aria-pressed", "true");
+      daysGrid.append(dayButton);
+    }
+
+    // Анимация перелистывания месяца
+    daysGrid.classList.remove("slide-left", "slide-right");
+    if (direction) {
+      void daysGrid.offsetWidth;
+      daysGrid.classList.add(direction > 0 ? "slide-left" : "slide-right");
+    }
+  }
+
+  function close(returnFocus = false) {
+    holder.classList.remove("is-open");
+    button.setAttribute("aria-expanded", "false");
+    if (openPopupClose === close) openPopupClose = null;
+    if (returnFocus) button.focus();
+  }
+
+  function open() {
+    closeOpenPopup();
+    const date = parseLocalDate(input.value) || new Date();
+    viewYear = date.getFullYear();
+    viewMonth = date.getMonth();
+    renderDays();
+    holder.classList.add("is-open");
+    button.setAttribute("aria-expanded", "true");
+    placePopup(holder, popup);
+    openPopupClose = close;
+    const focusTarget = daysGrid.querySelector(".is-selected") || daysGrid.querySelector(".is-today") || daysGrid.querySelector("button");
+    if (focusTarget) focusTarget.focus();
+  }
+
+  function pick(value) {
+    input.value = value;
+    close(true);
+    notifyChange(input);
+  }
+
+  function showMonth(date, step) {
+    viewYear = date.getFullYear();
+    viewMonth = date.getMonth();
+    renderDays(step);
+  }
+
+  button.addEventListener("click", () => {
+    if (holder.classList.contains("is-open")) close();
+    else open();
+  });
+  popup.addEventListener("click", (event) => {
+    const nav = event.target.closest(".datepicker__nav");
+    const day = event.target.closest(".datepicker__day");
+    const action = event.target.closest("[data-action]");
+    if (nav) {
+      const step = Number(nav.dataset.step);
+      showMonth(new Date(viewYear, viewMonth + step, 1), step);
+    } else if (day) {
+      pick(day.dataset.value);
+    } else if (action) {
+      pick(action.dataset.action === "today" ? todayLocal() : "");
+    }
+  });
+  popup.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      close(true);
+      return;
+    }
+    // Стрелки двигают фокус по дням
+    const day = event.target.closest(".datepicker__day");
+    const shifts = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    if (!day || !(event.key in shifts)) return;
+    event.preventDefault();
+    const date = parseLocalDate(day.dataset.value);
+    date.setDate(date.getDate() + shifts[event.key]);
+    if (date.getMonth() !== viewMonth) showMonth(date, shifts[event.key] > 0 ? 1 : -1);
+    const target = daysGrid.querySelector(`[data-value="${formatDateInput(date)}"]`);
+    if (target) target.focus();
+  });
+  popup.addEventListener("focusout", (event) => {
+    if (event.relatedTarget && !holder.contains(event.relatedTarget)) close();
+  });
+
+  watchValue(input, showValue);
+  if (input.form) input.form.addEventListener("reset", () => setTimeout(showValue));
+  showValue();
+}
+
+// ---------- Переключатель месяца в шапке ----------
+const MONTH_SHORT = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
+
+function setupMonthSwitch() {
+  const holder = document.getElementById("month-switch");
+  const button = document.getElementById("month-button");
+  const label = document.getElementById("month-label");
+  const yearTitle = document.getElementById("month-year");
+  const grid = document.getElementById("month-grid");
+  let viewYear = new Date().getFullYear();
+
+  // "2026-11" → { year: 2026, month: 10 } (месяц с нуля, как в Date)
+  function readValue() {
+    const [year, month] = (ui.monthFilter.value || currentMonth()).split("-").map(Number);
+    return { year, month: month - 1 };
+  }
+
+  function showLabel() {
+    const { year, month } = readValue();
+    label.textContent = `${MONTH_NAMES[month]} ${year}`;
+  }
+
+  // Меняем месяц и перерисовываем всё приложение
+  function setMonth(year, month) {
+    const date = new Date(year, month, 1);
+    ui.monthFilter.value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    showLabel();
+    renderAll();
+  }
+
+  function renderGrid() {
+    const selected = readValue();
+    const today = new Date();
+    yearTitle.textContent = String(viewYear);
+    grid.replaceChildren();
+
+    MONTH_SHORT.forEach((name, month) => {
+      const monthButton = document.createElement("button");
+      monthButton.type = "button";
+      monthButton.className = "month-pill__month";
+      monthButton.textContent = name;
+      monthButton.dataset.month = String(month);
+      monthButton.setAttribute("aria-label", `${MONTH_NAMES[month]} ${viewYear}`);
+      const isSelected = selected.year === viewYear && selected.month === month;
+      monthButton.classList.toggle("is-selected", isSelected);
+      monthButton.classList.toggle("is-today", today.getFullYear() === viewYear && today.getMonth() === month);
+      if (isSelected) monthButton.setAttribute("aria-pressed", "true");
+      grid.append(monthButton);
+    });
+  }
+
+  function close(returnFocus = false) {
+    holder.classList.remove("is-open");
+    button.setAttribute("aria-expanded", "false");
+    if (openPopupClose === close) openPopupClose = null;
+    if (returnFocus) button.focus();
+  }
+
+  function open() {
+    closeOpenPopup();
+    viewYear = readValue().year;
+    renderGrid();
+    holder.classList.add("is-open");
+    button.setAttribute("aria-expanded", "true");
+    openPopupClose = close;
+    const focusTarget = grid.querySelector(".is-selected") || grid.querySelector("button");
+    if (focusTarget) focusTarget.focus();
+  }
+
+  button.addEventListener("click", () => {
+    if (holder.classList.contains("is-open")) close();
+    else open();
+  });
+
+  document.getElementById("month-prev").addEventListener("click", () => {
+    const { year, month } = readValue();
+    setMonth(year, month - 1);
+  });
+  document.getElementById("month-next").addEventListener("click", () => {
+    const { year, month } = readValue();
+    setMonth(year, month + 1);
+  });
+
+  holder.querySelector(".month-pill__popup").addEventListener("click", (event) => {
+    const yearStep = event.target.closest("[data-year-step]");
+    const monthButton = event.target.closest(".month-pill__month");
+    if (yearStep) {
+      viewYear += Number(yearStep.dataset.yearStep);
+      renderGrid();
+    } else if (monthButton) {
+      setMonth(viewYear, Number(monthButton.dataset.month));
+      close(true);
+    } else if (event.target.closest("#month-today")) {
+      const today = new Date();
+      setMonth(today.getFullYear(), today.getMonth());
+      close(true);
+    }
+  });
+
+  holder.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && holder.classList.contains("is-open")) close(true);
+  });
+
+  showLabel();
+}
+
+document.querySelectorAll(".select-wrap select").forEach(enhanceSelect);
+document.querySelectorAll('input[type="date"]').forEach(enhanceDateInput);
+
 operations = loadOperations();
 loadPreferences();
+loadCardBalances();
 setTheme(getSavedTheme());
 ui.monthFilter.value = currentMonth();
-ui.nextIncomeInput.value = nextIncomeDate;
+setupMonthSwitch();
 updateCategoryOptions();
+fillCategoryLimitOptions();
 ui.dateInput.value = todayLocal();
 checkElements();
 renderAll();

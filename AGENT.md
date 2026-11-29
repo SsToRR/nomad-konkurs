@@ -133,6 +133,7 @@ const operations = [
 |---|---|
 | `budget_ibrayev` | массив операций (JSON) |
 | `limit_ibrayev` | лимит расходов на месяц |
+| `catlimits_ibrayev` | лимиты по категориям расходов (JSON-объект `{ категория: сумма }`) |
 | `theme_ibrayev` | выбранная тема (`light` / `dark`) |
 | `nextincome_ibrayev` | дата следующего поступления (для «Сколько можно тратить в день») |
 
