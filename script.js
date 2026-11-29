@@ -6,7 +6,8 @@ const STORAGE_KEYS = {
   limit: "limit_ibrayev",
   categoryLimits: "catlimits_ibrayev",
   theme: "theme_ibrayev",
-  cardBalances: "cards_ibrayev"
+  cardBalances: "cards_ibrayev",
+  goal: "goal_ibrayev"
 };
 
 const CATEGORIES = {
@@ -414,10 +415,11 @@ function renderTotals() {
   if (document.activeElement !== ui.kaspiBalance) ui.kaspiBalance.value = String(cards.kaspi);
   if (document.activeElement !== ui.halykBalance) ui.halykBalance.value = String(cards.halyk);
 
-  ui.totalBalance.textContent = formatMoney(cards.kaspi + cards.halyk);
-  ui.monthBalance.textContent = `${totals.balance > 0 ? "+" : ""}${formatMoney(totals.balance)}`;
-  ui.totalIncome.textContent = formatMoney(totals.income);
-  ui.totalExpense.textContent = formatMoney(totals.expense);
+  // Суммы плавно «досчитываются» до нового значения
+  animateMoney(ui.totalBalance, cards.kaspi + cards.halyk);
+  animateMoney(ui.monthBalance, totals.balance, (value) => `${value > 0 ? "+" : ""}${formatMoney(value)}`);
+  animateMoney(ui.totalIncome, totals.income);
+  animateMoney(ui.totalExpense, totals.expense);
 }
 
 function createIconButton(action, label, symbol, extraClass = "") {
@@ -453,10 +455,15 @@ function createCategoryIcon(category) {
 }
 
 function renderList() {
-  const list = getFilteredOperations().sort((left, right) => right.date.localeCompare(left.date) || right.id - left.id);
+  const monthList = getFilteredOperations().sort((left, right) => right.date.localeCompare(left.date) || right.id - left.id);
+  // Поиск и тип влияют только на список, итоги и диаграмма считают весь месяц
+  const list = filterOpsBySearch(monthList);
   ui.opsList.replaceChildren();
-  ui.opsCount.textContent = `Операций: ${list.length}`;
-  ui.opsEmpty.hidden = list.length > 0;
+  ui.opsCount.textContent = isOpsFilterActive()
+    ? `Найдено: ${list.length} из ${monthList.length}`
+    : `Операций: ${monthList.length}`;
+  ui.opsEmpty.hidden = monthList.length > 0;
+  opsNothing.hidden = monthList.length === 0 || list.length > 0;
   ui.opsEmptyTitle.textContent = operations.length ? "За выбранный месяц операций нет" : "Операций пока нет";
   ui.opsEmptyText.textContent = operations.length
     ? "Выберите другой месяц или добавьте новую операцию."
@@ -662,6 +669,9 @@ function renderAll() {
   renderCategories();
   renderLimit();
   renderCategoryLimits();
+  renderInsights();
+  renderDailyChart();
+  renderGoal();
 }
 
 function clearForm() {
@@ -698,14 +708,18 @@ function updateOperation(id, data) {
 }
 
 function deleteOperation(id) {
-  const nextOperations = operations.filter((item) => item.id !== id);
-  if (nextOperations.length === operations.length) return;
+  const index = operations.findIndex((item) => item.id === id);
+  if (index < 0) return;
 
-  operations = nextOperations;
+  // Запоминаем операцию и её место, чтобы можно было отменить удаление
+  const [removed] = operations.splice(index, 1);
   if (editingId === id) clearForm();
   const saved = saveOperations();
   renderAll();
-  if (saved) setDataMessage("Операция удалена.");
+  if (saved) {
+    setDataMessage("Операция удалена.");
+    showUndoToast(removed, index);
+  }
 }
 
 function beginEdit(id) {
@@ -870,6 +884,8 @@ function buildAssistantSummary() {
   const previousOperations = operations.filter((item) => item.date.slice(0, 7) === previousMonth);
   const previousCategories = calcCategoryTotals(previousOperations);
   const previousTotals = calcTotals(previousOperations);
+  const forecast = calcMonthForecast(month);
+  const changes = calcCategoryChanges(month);
 
   return {
     month,
@@ -886,7 +902,24 @@ function buildAssistantSummary() {
       month: previousMonth,
       expense: previousTotals.expense,
       categories: previousCategories.map((item) => ({ category: item.category, amount: item.amount }))
-    }
+    },
+    // Прогноз и сравнение — те же расчёты, что в карточке «Совет»
+    forecast: {
+      status: forecast.status,
+      spent: forecast.spent,
+      forecast: forecast.forecast,
+      daily_average: forecast.dailyAverage,
+      days_passed: forecast.daysPassed,
+      days_in_month: forecast.daysInMonth,
+      limit_day: forecast.limitDay
+    },
+    category_changes: changes.rows.map((row) => ({
+      category: row.category,
+      amount: row.amount,
+      previous_amount: row.previousAmount,
+      change_percent: row.change
+    })),
+    expense_change_percent: changes.change
   };
 }
 
@@ -1550,6 +1583,690 @@ function setupMonthSwitch() {
 
   showLabel();
 }
+
+// ===== [FEATURE:insights] Совет: прогноз до конца месяца и сравнение с прошлым =====
+// Названия месяцев для фразы «к октябрю»
+const MONTH_NAMES_DATIVE = ["январю", "февралю", "марту", "апрелю", "маю", "июню",
+  "июлю", "августу", "сентябрю", "октябрю", "ноябрю", "декабрю"];
+
+const insightsUi = {
+  month: document.getElementById("advice-month"),
+  main: document.getElementById("advice-main"),
+  forecast: document.getElementById("advice-forecast"),
+  limit: document.getElementById("advice-limit"),
+  total: document.getElementById("advice-total"),
+  list: document.getElementById("advice-list")
+};
+
+function getMonthOperations(month) {
+  return operations.filter((item) => item.date.slice(0, 7) === month);
+}
+
+// Прогноз: средняя трата в день × число дней в месяце.
+// status: "current" — текущий месяц, "past" — прошедший, "future" — будущий.
+function calcMonthForecast(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const daysInMonth = new Date(year, monthNumber, 0).getDate();
+  const nowMonth = currentMonth();
+  const status = month === nowMonth ? "current" : month < nowMonth ? "past" : "future";
+  const spent = calcTotals(getMonthOperations(month)).expense;
+  const daysPassed = status === "current" ? Number(todayLocal().slice(8, 10)) : daysInMonth;
+  const perDay = spent / daysPassed;
+  const forecast = status === "current" ? Math.round(perDay * daysInMonth) : spent;
+
+  // День, когда закончится лимит при таком темпе (null — не закончится в этом месяце)
+  let limitDay = null;
+  if (status === "current" && limitAmount > 0 && spent > 0 && spent < limitAmount) {
+    const day = Math.ceil(limitAmount / perDay);
+    if (day <= daysInMonth) limitDay = day;
+  }
+
+  return {
+    status,
+    spent,
+    forecast,
+    dailyAverage: Math.round(perDay),
+    daysPassed,
+    daysInMonth,
+    limit: limitAmount,
+    limitDay
+  };
+}
+
+// Изменение в процентах; null — в прошлом месяце трат не было
+function calcPercentChange(amount, previousAmount) {
+  if (previousAmount === 0) return null;
+  return Math.round(((amount - previousAmount) / previousAmount) * 100);
+}
+
+// Расходы по категориям: этот месяц против прошлого.
+// Сначала категории, где сумма изменилась сильнее всего.
+function calcCategoryChanges(month) {
+  const previousMonth = previousMonthKey(month);
+  const currentList = getMonthOperations(month);
+  const previousList = getMonthOperations(previousMonth);
+  const current = new Map(calcCategoryTotals(currentList).map((item) => [item.category, item.amount]));
+  const previous = new Map(calcCategoryTotals(previousList).map((item) => [item.category, item.amount]));
+
+  const rows = CATEGORIES.expense
+    .filter((category) => current.has(category) || previous.has(category))
+    .map((category) => {
+      const amount = current.get(category) || 0;
+      const previousAmount = previous.get(category) || 0;
+      return { category, amount, previousAmount, change: calcPercentChange(amount, previousAmount) };
+    })
+    .sort((left, right) =>
+      Math.abs(right.amount - right.previousAmount) - Math.abs(left.amount - left.previousAmount));
+
+  const expense = calcTotals(currentList).expense;
+  const previousExpense = calcTotals(previousList).expense;
+  return { previousMonth, rows, expense, previousExpense, change: calcPercentChange(expense, previousExpense) };
+}
+
+// «24 ноября»
+function formatDayOfMonth(month, day) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(year, monthNumber - 1, day).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+}
+
+// «+12% ↑», «−30% ↓» или «новая»
+function formatChange(change) {
+  if (change === null) return "новая";
+  if (change > 0) return `+${change}% ↑`;
+  if (change < 0) return `−${Math.abs(change)}% ↓`;
+  return "0%";
+}
+
+function getChangeClass(change) {
+  if (change === null) return "advice__change advice__change--new";
+  if (change > 0) return "advice__change advice__change--up";
+  if (change < 0) return "advice__change advice__change--down";
+  return "advice__change";
+}
+
+// Главный совет одной фразой: выбираем самое важное
+function buildMainAdvice(month, forecast, changes) {
+  const grown = changes.rows.find((row) => row.change !== null && row.change >= 20);
+
+  if (forecast.status === "future") return "Этот месяц ещё не начался — можно заранее продумать бюджет.";
+  if (forecast.spent === 0) {
+    return forecast.status === "current" ? "В этом месяце трат пока нет — отличный старт!" : "В этом месяце расходов не было.";
+  }
+  if (forecast.status === "current" && forecast.limit > 0 && forecast.spent >= forecast.limit) {
+    return "Лимит уже исчерпан — до конца месяца лучше тратить только на самое нужное.";
+  }
+  if (forecast.limitDay) {
+    return `При таком темпе лимит закончится ${formatDayOfMonth(month, forecast.limitDay)} — стоит немного притормозить.`;
+  }
+  if (grown) return `Траты на «${grown.category}» выросли на ${grown.change}% — с них проще всего начать экономить.`;
+  if (forecast.status === "current" && forecast.limit > 0) return "Вы укладываетесь в лимит — так держать!";
+  if (changes.change !== null && changes.change < 0) {
+    return `Расходы на ${Math.abs(changes.change)}% ниже, чем в прошлом месяце, — хороший результат.`;
+  }
+  return forecast.status === "current"
+    ? `При таком темпе за месяц уйдёт ${formatMoney(forecast.forecast)}.`
+    : `За месяц потрачено ${formatMoney(forecast.spent)}.`;
+}
+
+function renderForecast(month, forecast) {
+  const { status, spent, limit } = forecast;
+  let text = "";
+  let limitText = "";
+  let limitState = ""; // "good", "bad" или пусто
+
+  if (status === "future") {
+    text = "Прогноз появится, когда месяц начнётся.";
+  } else if (spent === 0) {
+    text = status === "current" ? "Расходов пока нет — прогноз появится после первой траты." : "Расходов за этот месяц не было.";
+  } else if (status === "current") {
+    text = `При таком темпе за месяц уйдёт ${formatMoney(forecast.forecast)} — в среднем ${formatMoney(forecast.dailyAverage)} в день.`;
+  } else {
+    text = `За месяц потрачено ${formatMoney(spent)} — в среднем ${formatMoney(forecast.dailyAverage)} в день.`;
+  }
+
+  if (status !== "future") {
+    if (limit === 0) {
+      limitText = "Задайте лимит, чтобы видеть, хватит ли денег до конца месяца.";
+    } else if (spent >= limit) {
+      limitText = spent > limit ? `Лимит превышен на ${formatMoney(spent - limit)}.` : "Лимит потрачен полностью.";
+      limitState = "bad";
+    } else if (forecast.limitDay) {
+      limitText = `Лимит закончится примерно ${formatDayOfMonth(month, forecast.limitDay)}.`;
+      limitState = "bad";
+    } else if (status === "current") {
+      limitText = `Укладываетесь в лимит, останется ~${formatMoney(limit - forecast.forecast)}.`;
+      limitState = "good";
+    } else {
+      limitText = `Уложились в лимит, осталось ${formatMoney(limit - spent)}.`;
+      limitState = "good";
+    }
+  }
+
+  insightsUi.forecast.textContent = text;
+  insightsUi.limit.textContent = limitText;
+  insightsUi.limit.hidden = limitText === "";
+  insightsUi.limit.classList.toggle("advice__text--good", limitState === "good");
+  insightsUi.limit.classList.toggle("advice__text--bad", limitState === "bad");
+}
+
+function renderComparison(changes) {
+  const previousName = MONTH_NAMES_DATIVE[Number(changes.previousMonth.slice(5, 7)) - 1];
+  insightsUi.total.replaceChildren();
+  insightsUi.list.replaceChildren();
+
+  if (changes.previousExpense === 0) {
+    insightsUi.total.textContent = "В прошлом месяце расходов нет — сравнивать пока не с чем.";
+    return;
+  }
+
+  const value = document.createElement("span");
+  value.className = getChangeClass(changes.change);
+  value.textContent = formatChange(changes.change);
+  insightsUi.total.append("Расходы: ", value, ` к ${previousName}`);
+
+  // Показываем до четырёх самых заметных изменений
+  changes.rows.slice(0, 4).forEach((row, index) => {
+    const item = document.createElement("li");
+    item.className = "advice__row";
+    item.style.setProperty("--row", String(index));
+
+    const name = document.createElement("span");
+    name.className = "advice__name";
+    name.textContent = row.category;
+
+    const change = document.createElement("span");
+    change.className = getChangeClass(row.change);
+    change.textContent = formatChange(row.change);
+
+    item.append(createCategoryIcon(row.category), name, change);
+    insightsUi.list.append(item);
+  });
+}
+
+function renderInsights() {
+  const month = ui.monthFilter.value || currentMonth();
+  const forecast = calcMonthForecast(month);
+  const changes = calcCategoryChanges(month);
+
+  if (forecast.status === "current") {
+    insightsUi.month.textContent = `День ${forecast.daysPassed} из ${forecast.daysInMonth}`;
+  } else {
+    insightsUi.month.textContent = forecast.status === "past" ? "Итог месяца" : "Впереди";
+  }
+  insightsUi.main.textContent = buildMainAdvice(month, forecast, changes);
+  renderForecast(month, forecast);
+  renderComparison(changes);
+}
+// ===== [/FEATURE:insights] =====
+
+// ===== [FEATURE:undo-anim] Отмена удаления и анимация чисел =====
+const UNDO_TIME_MS = 5000;
+const MONEY_ANIMATION_MS = 600;
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const undoToast = document.getElementById("undo-toast");
+const undoToastText = document.getElementById("undo-toast-text");
+const undoToastButton = document.getElementById("undo-toast-btn");
+const undoToastProgress = document.getElementById("undo-toast-progress");
+
+// Последняя удалённая операция и её место в массиве
+let lastDeleted = null;
+let undoTimerId = null;
+
+function showUndoToast(operation, index) {
+  // Новое удаление заменяет прошлое: прошлое становится окончательным
+  clearTimeout(undoTimerId);
+  lastDeleted = { operation, index };
+
+  undoToastText.textContent = `Операция удалена · ${operation.category} ${formatOperationAmount(operation)}`;
+
+  // Перезапускаем полоску времени
+  undoToastProgress.classList.remove("is-running");
+  void undoToastProgress.offsetWidth;
+  undoToastProgress.classList.add("is-running");
+
+  undoToast.classList.add("is-visible");
+  undoTimerId = setTimeout(hideUndoToast, UNDO_TIME_MS);
+}
+
+function hideUndoToast() {
+  clearTimeout(undoTimerId);
+  lastDeleted = null;
+  undoToast.classList.remove("is-visible");
+}
+
+function undoDelete() {
+  if (!lastDeleted) return;
+  const { operation, index } = lastDeleted;
+
+  // Если номер уже занят новой операцией, выдаём новый
+  const restored = operations.some((item) => item.id === operation.id)
+    ? { ...operation, id: getNextId() }
+    : operation;
+
+  operations.splice(Math.min(index, operations.length), 0, restored);
+  hideUndoToast();
+  const saved = saveOperations();
+  renderAll();
+  if (saved) setDataMessage("Удаление отменено.");
+}
+
+undoToastButton.addEventListener("click", undoDelete);
+
+// Плавно меняет сумму в элементе от прошлого значения к новому
+function animateMoney(element, toValue, formatFn = formatMoney) {
+  const fromValue = Number(element.dataset.value) || 0;
+  element.dataset.value = String(toValue);
+  cancelAnimationFrame(Number(element.dataset.frameId));
+
+  if (reducedMotion.matches || fromValue === toValue) {
+    element.textContent = formatFn(toValue);
+    return;
+  }
+
+  const startTime = performance.now();
+
+  function step(now) {
+    const progress = Math.min((now - startTime) / MONEY_ANIMATION_MS, 1);
+    const eased = 1 - Math.pow(1 - progress, 3); // ease-out
+    const value = progress < 1 ? Math.round(fromValue + (toValue - fromValue) * eased) : toValue;
+    element.textContent = formatFn(value);
+    if (progress < 1) element.dataset.frameId = String(requestAnimationFrame(step));
+  }
+
+  element.dataset.frameId = String(requestAnimationFrame(step));
+}
+// ===== [/FEATURE:undo-anim] =====
+
+// ===== [FEATURE:search] Поиск и фильтр операций =====
+const opsSearchInput = document.getElementById("ops-search-input");
+const opsSearchClear = document.getElementById("ops-search-clear");
+const opsNothing = document.getElementById("ops-nothing");
+
+// Выбранный тип в фильтре: "all", "income" или "expense"
+function getOpsTypeFilter() {
+  return document.querySelector('input[name="ops-type"]:checked').value;
+}
+
+function getOpsSearchText() {
+  return opsSearchInput.value.trim().toLocaleLowerCase("ru-RU");
+}
+
+// Активен ли поиск или фильтр по типу
+function isOpsFilterActive() {
+  return getOpsSearchText() !== "" || getOpsTypeFilter() !== "all";
+}
+
+// Оставляет операции, подходящие под поиск и тип (только для списка)
+function filterOpsBySearch(list) {
+  const text = getOpsSearchText();
+  const type = getOpsTypeFilter();
+  return list.filter((operation) => {
+    const typeMatches = type === "all" || operation.type === type;
+    const category = operation.category.toLocaleLowerCase("ru-RU");
+    const note = (operation.note || "").toLocaleLowerCase("ru-RU");
+    const textMatches = text === "" || category.includes(text) || note.includes(text);
+    return typeMatches && textMatches;
+  });
+}
+
+// Сбрасывает поиск и тип, затем перерисовывает список
+function resetOpsFilter() {
+  opsSearchInput.value = "";
+  document.getElementById("ops-type-all").checked = true;
+  opsSearchClear.hidden = true;
+  renderList();
+}
+
+opsSearchInput.addEventListener("input", () => {
+  opsSearchClear.hidden = opsSearchInput.value === "";
+  renderList();
+});
+
+// Кнопка × очищает только текст поиска (тип оставляем)
+opsSearchClear.addEventListener("click", () => {
+  opsSearchInput.value = "";
+  opsSearchClear.hidden = true;
+  opsSearchInput.focus();
+  renderList();
+});
+
+document.querySelectorAll('input[name="ops-type"]').forEach((input) => {
+  input.addEventListener("change", renderList);
+});
+
+document.getElementById("ops-reset").addEventListener("click", resetOpsFilter);
+// ===== [/FEATURE:search] =====
+
+// ===== [FEATURE:days] Траты по дням и экспорт CSV =====
+const daysUi = {
+  total: document.getElementById("days-total"),
+  chart: document.getElementById("days-chart"),
+  readout: document.getElementById("days-readout"),
+  plot: document.getElementById("days-plot"),
+  axis: document.getElementById("days-axis"),
+  empty: document.getElementById("days-empty"),
+  csvBtn: document.getElementById("export-csv-btn")
+};
+
+// Текст подписи над графиком, когда ни один столбик не выбран
+let daysDefaultReadout = "";
+
+// Сумма расходов за каждый день месяца: индекс 0 — 1-е число
+function calcDailyExpenses(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const daysInMonth = new Date(year, monthNumber, 0).getDate();
+  const sums = new Array(daysInMonth).fill(0);
+
+  getFilteredOperations().forEach((item) => {
+    if (item.type !== "expense") return;
+    const day = Number(item.date.slice(8, 10));
+    sums[day - 1] += item.amount;
+  });
+  return sums;
+}
+
+function renderDailyChart() {
+  const month = ui.monthFilter.value || currentMonth();
+  const sums = calcDailyExpenses(month);
+  const total = sums.reduce((sum, value) => sum + value, 0);
+
+  daysUi.total.textContent = formatMoney(total);
+  daysUi.chart.hidden = total === 0;
+  daysUi.empty.hidden = total > 0;
+  daysUi.plot.replaceChildren();
+  daysUi.axis.replaceChildren();
+  if (total === 0) return;
+
+  const maxSum = Math.max(...sums);
+  const maxDay = sums.indexOf(maxSum) + 1;
+  const todayDay = month === currentMonth() ? new Date().getDate() : 0;
+  // Норма в день: лимит делим на число дней месяца
+  const norm = limitAmount > 0 ? limitAmount / sums.length : 0;
+  // Шкала: самый большой день или норма, чтобы линия нормы помещалась
+  const scale = Math.max(maxSum, norm);
+
+  sums.forEach((sum, index) => {
+    const day = index + 1;
+    const tip = `${formatDate(`${month}-${String(day).padStart(2, "0")}`)}: ${formatMoney(sum)}`;
+
+    const column = document.createElement("div");
+    column.className = "days__col";
+    column.tabIndex = 0;
+    column.title = tip;
+    column.dataset.tip = tip;
+    column.setAttribute("aria-label", tip);
+
+    const bar = document.createElement("span");
+    bar.className = "days__bar";
+    bar.style.height = `${(sum / scale) * 100}%`;
+    bar.style.setProperty("--d", String(index));
+    if (sum === 0) bar.classList.add("days__bar--zero");
+    if (day === maxDay) bar.classList.add("days__bar--max");
+    if (day === todayDay) bar.classList.add("days__bar--today");
+    column.append(bar);
+    daysUi.plot.append(column);
+
+    // Подписи: 1-е и каждое 5-е число видны всегда, остальные скрываются на узких экранах
+    const label = document.createElement("span");
+    label.className = "days__label";
+    if (day !== 1 && day % 5 !== 0) label.classList.add("days__label--minor");
+    if (day === todayDay) label.classList.add("days__label--today");
+    label.textContent = String(day);
+    daysUi.axis.append(label);
+  });
+
+  if (norm > 0) {
+    const line = document.createElement("div");
+    line.className = "days__norm";
+    line.style.bottom = `${(norm / scale) * 100}%`;
+    const lineLabel = document.createElement("span");
+    lineLabel.className = "days__norm-label";
+    lineLabel.textContent = "норма в день";
+    line.append(lineLabel);
+    daysUi.plot.append(line);
+  }
+
+  // Среднее: для текущего месяца делим на прошедшие дни, для прошлых — на все
+  const average = Math.round(total / (todayDay || sums.length));
+  daysDefaultReadout = `В среднем ${formatMoney(average)} в день · больше всего ${formatDate(`${month}-${String(maxDay).padStart(2, "0")}`)}`;
+  daysUi.readout.textContent = daysDefaultReadout;
+}
+
+// Показываем сумму дня при наведении или фокусе на столбик
+function showDayReadout(event) {
+  const column = event.target.closest(".days__col");
+  daysUi.readout.textContent = column ? column.dataset.tip : daysDefaultReadout;
+}
+
+function resetDayReadout() {
+  daysUi.readout.textContent = daysDefaultReadout;
+}
+
+// Ячейка CSV: защита от формул Excel и экранирование кавычек, «;» и переносов строк
+function toCsvCell(value, isText) {
+  let text = String(value);
+  if (isText && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  if (/[";\r\n]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+function exportOperationsCsv() {
+  const rows = ["Дата;Тип;Категория;Карта;Сумма;Комментарий"];
+  operations.forEach((item) => {
+    const amount = item.type === "expense" ? -item.amount : item.amount;
+    rows.push([
+      toCsvCell(item.date, true),
+      toCsvCell(item.type === "income" ? "Доход" : "Расход", true),
+      toCsvCell(item.category, true),
+      toCsvCell(CARDS[item.card] || "", true),
+      // Русский Excel ждёт десятичную запятую
+      toCsvCell(String(amount).replace(".", ","), false),
+      toCsvCell(item.note || "", true)
+    ].join(";"));
+  });
+
+  // BOM в начале, чтобы Excel понял кодировку UTF-8 и не исказил кириллицу
+  const file = new Blob(["﻿" + rows.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `budget-${todayLocal()}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  setDataMessage("CSV сохранён — откройте его в Excel.");
+}
+
+daysUi.plot.addEventListener("mouseover", showDayReadout);
+daysUi.plot.addEventListener("focusin", showDayReadout);
+daysUi.plot.addEventListener("mouseleave", resetDayReadout);
+daysUi.plot.addEventListener("focusout", resetDayReadout);
+daysUi.csvBtn.addEventListener("click", exportOperationsCsv);
+// ===== [/FEATURE:days] =====
+
+// ===== [FEATURE:goal] Копилка =====
+const GOAL_MAX_AMOUNT = 100000000;
+const GOAL_NAME_MAX_LENGTH = 40;
+
+const goalUi = {
+  section: document.getElementById("goal-section"),
+  editBtn: document.getElementById("goal-edit-btn"),
+  form: document.getElementById("goal-form"),
+  intro: document.getElementById("goal-intro"),
+  nameField: document.getElementById("goal-name-field"),
+  nameInput: document.getElementById("goal-name-input"),
+  nameError: document.getElementById("goal-name-error"),
+  targetField: document.getElementById("goal-target-field"),
+  targetInput: document.getElementById("goal-target-input"),
+  targetError: document.getElementById("goal-target-error"),
+  submitBtn: document.getElementById("goal-submit"),
+  cancelBtn: document.getElementById("goal-cancel"),
+  resetBtn: document.getElementById("goal-reset"),
+  resetText: document.getElementById("goal-reset-text"),
+  view: document.getElementById("goal-view"),
+  name: document.getElementById("goal-name"),
+  saved: document.getElementById("goal-saved"),
+  target: document.getElementById("goal-target"),
+  progress: document.getElementById("goal-progress"),
+  progressBar: document.querySelector("#goal-progress .progress__bar"),
+  percent: document.getElementById("goal-percent"),
+  rest: document.getElementById("goal-rest"),
+  moneyForm: document.getElementById("goal-money-form"),
+  moneyField: document.getElementById("goal-money-field"),
+  moneyInput: document.getElementById("goal-money-input"),
+  moneyError: document.getElementById("goal-money-error"),
+  takeBtn: document.getElementById("goal-take-btn")
+};
+
+let goal = null; // { name, target, saved } или null, если цели ещё нет
+let goalEditing = false;
+let goalResetArmed = false; // первый клик по «Сбросить цель» только просит подтверждение
+
+function loadGoal() {
+  try {
+    const saved = JSON.parse(readStorage(STORAGE_KEYS.goal) || "null");
+    if (saved && typeof saved.name === "string" && Number(saved.target) > 0) {
+      goal = {
+        name: saved.name.slice(0, GOAL_NAME_MAX_LENGTH),
+        target: Number(saved.target),
+        saved: Math.max(Number(saved.saved) || 0, 0)
+      };
+    }
+  } catch {
+    goal = null; // повреждённые данные: начинаем без цели
+  }
+}
+
+function saveGoal() {
+  if (goal) writeStorage(STORAGE_KEYS.goal, JSON.stringify(goal));
+  else removeStorage(STORAGE_KEYS.goal);
+}
+
+// Текст ошибки под полем (через textContent) и красная рамка
+function setGoalError(field, errorElement, message) {
+  errorElement.textContent = message;
+  field.classList.toggle("field--error", Boolean(message));
+  field.querySelector("input").setAttribute("aria-invalid", String(Boolean(message)));
+}
+
+// Сумма — положительное число не больше 100 000 000 ₸. Возвращает текст ошибки или ""
+function getGoalAmountError(value) {
+  const amount = Number(value);
+  if (value === "" || !Number.isFinite(amount) || amount <= 0) return "Введите сумму больше нуля.";
+  if (amount > GOAL_MAX_AMOUNT) return `Сумма не больше ${formatMoney(GOAL_MAX_AMOUNT)}.`;
+  return "";
+}
+
+function clearGoalErrors() {
+  setGoalError(goalUi.nameField, goalUi.nameError, "");
+  setGoalError(goalUi.targetField, goalUi.targetError, "");
+  setGoalError(goalUi.moneyField, goalUi.moneyError, "");
+}
+
+// Создание новой цели или сохранение изменённой
+function submitGoalForm(event) {
+  event.preventDefault();
+  const name = goalUi.nameInput.value.trim().slice(0, GOAL_NAME_MAX_LENGTH);
+  const targetError = getGoalAmountError(goalUi.targetInput.value);
+  setGoalError(goalUi.nameField, goalUi.nameError, name ? "" : "Введите название цели.");
+  setGoalError(goalUi.targetField, goalUi.targetError, targetError);
+  if (!name || targetError) return;
+
+  goal = { name, target: Number(goalUi.targetInput.value), saved: goal ? goal.saved : 0 };
+  goalEditing = false;
+  goalResetArmed = false;
+  saveGoal();
+  renderGoal();
+}
+
+// sign = 1 — отложить, sign = -1 — снять
+function changeGoalSaved(sign) {
+  const value = goalUi.moneyInput.value;
+  const amount = Number(value);
+  let error = getGoalAmountError(value);
+  if (!error && sign < 0 && amount > goal.saved) error = `В копилке только ${formatMoney(goal.saved)}.`;
+  if (!error && sign > 0 && goal.saved + amount > GOAL_MAX_AMOUNT) error = `В копилке не больше ${formatMoney(GOAL_MAX_AMOUNT)}.`;
+  setGoalError(goalUi.moneyField, goalUi.moneyError, error);
+  if (error) return;
+
+  goal.saved += sign * amount;
+  goalUi.moneyInput.value = "";
+  saveGoal();
+  renderGoal();
+}
+
+function openGoalEdit() {
+  goalEditing = true;
+  goalResetArmed = false;
+  goalUi.nameInput.value = goal.name;
+  goalUi.targetInput.value = String(goal.target);
+  clearGoalErrors();
+  renderGoal();
+  goalUi.nameInput.focus();
+}
+
+function closeGoalEdit() {
+  goalEditing = false;
+  goalResetArmed = false;
+  clearGoalErrors();
+  renderGoal();
+}
+
+// Сброс в два шага: сначала просим подтвердить, потом удаляем цель
+function resetGoal() {
+  if (!goalResetArmed) {
+    goalResetArmed = true;
+    renderGoal();
+    return;
+  }
+  goal = null;
+  goalEditing = false;
+  goalResetArmed = false;
+  goalUi.nameInput.value = "";
+  goalUi.targetInput.value = "";
+  clearGoalErrors();
+  saveGoal();
+  renderGoal();
+}
+
+function renderGoal() {
+  const showForm = !goal || goalEditing;
+  const done = Boolean(goal) && goal.saved >= goal.target;
+
+  goalUi.form.hidden = !showForm;
+  goalUi.view.hidden = showForm;
+  goalUi.editBtn.hidden = showForm;
+  goalUi.intro.hidden = Boolean(goal);
+  goalUi.submitBtn.textContent = goal ? "Сохранить" : "Создать цель";
+  goalUi.cancelBtn.hidden = !goal;
+  goalUi.resetBtn.hidden = !goal;
+  goalUi.resetBtn.classList.toggle("goal__reset--armed", goalResetArmed);
+  goalUi.resetText.textContent = goalResetArmed ? "Точно сбросить? Нажмите ещё раз" : "Сбросить цель";
+  goalUi.section.classList.toggle("goal--done", done);
+  if (!goal) return;
+
+  // floor: 99,6% не должно выглядеть как 100%
+  const percent = Math.min(Math.floor((goal.saved / goal.target) * 100), 100);
+  goalUi.name.textContent = goal.name;
+  goalUi.saved.textContent = formatMoney(goal.saved);
+  goalUi.target.textContent = `из ${formatMoney(goal.target)}`;
+  goalUi.percent.textContent = `${percent}%`;
+  goalUi.progress.setAttribute("aria-valuenow", String(percent));
+  goalUi.progressBar.style.setProperty("--value", String(percent));
+  goalUi.rest.textContent = done ? "Цель достигнута! 🎉" : `Осталось ${formatMoney(goal.target - goal.saved)}`;
+}
+
+goalUi.form.addEventListener("submit", submitGoalForm);
+goalUi.moneyForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  changeGoalSaved(1);
+});
+goalUi.takeBtn.addEventListener("click", () => changeGoalSaved(-1));
+goalUi.editBtn.addEventListener("click", openGoalEdit);
+goalUi.cancelBtn.addEventListener("click", closeGoalEdit);
+goalUi.resetBtn.addEventListener("click", resetGoal);
+
+loadGoal(); // renderGoal вызовется из renderAll при запуске
+// ===== [/FEATURE:goal] =====
 
 document.querySelectorAll(".select-wrap select").forEach(enhanceSelect);
 document.querySelectorAll('input[type="date"]').forEach(enhanceDateInput);

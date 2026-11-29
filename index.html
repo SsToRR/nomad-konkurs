@@ -33,6 +33,9 @@
     <symbol id="i-robot" viewBox="0 0 24 24"><path d="M12 3v2M9 3h6M5 9a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V9Z"/><path d="M3 11v4M21 11v4M9 13h.01M15 13h.01M9 17h6"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-7.2 18-3.9-7.8L2 9.3 21 3Z"/><path d="M9.9 13.2 21 3"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-piggy" viewBox="0 0 24 24"><path d="M5 11a7 6 0 0 1 12.5-3.5L21 7l-1 4a6 6 0 0 1-2 5v4h-3v-2h-4v2H8v-3.5A6 6 0 0 1 5 11Z"/><path d="M5 11H3M10 6.5h4M16 10.5h.01"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
     <symbol id="i-cat-food" viewBox="0 0 24 24"><path d="M4 3v6M7 3v6M10 3v6a3 3 0 0 1-3 3v9M18 3c-2.5 2.2-4 5.1-4 8h4v10M18 11V3"/></symbol>
     <symbol id="i-cat-transport" viewBox="0 0 24 24"><path d="M5 16V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10M5 11h14M5 16h14M7 20h2M15 20h2M5 16l-2 2v2h4M19 16l2 2v2h-4"/><circle cx="8" cy="14" r=".7"/><circle cx="16" cy="14" r=".7"/></symbol>
     <symbol id="i-cat-comms" viewBox="0 0 24 24"><path d="M3 9a14 14 0 0 1 18 0M6.5 12.5a9 9 0 0 1 11 0M10 16a3.5 3.5 0 0 1 4 0"/><circle cx="12" cy="20" r=".8"/></symbol>
@@ -67,6 +70,9 @@
         <a class="nav__link is-active" href="#summary">
           <svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span>Обзор</span>
         </a>
+        <a class="nav__link" href="#advice-section">
+          <svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg><span>Совет</span>
+        </a>
         <a class="nav__link" href="#ops-section">
           <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg><span>Операции</span>
         </a>
@@ -87,6 +93,9 @@
         <div class="footer__actions">
           <button class="btn btn--ghost btn--sm" type="button" id="export-btn">
             <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Экспорт JSON
+          </button>
+          <button class="btn btn--ghost btn--sm" type="button" id="export-csv-btn">
+            <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Экспорт CSV
           </button>
           <button class="btn btn--ghost btn--sm" type="button" id="import-btn">
             <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Импорт JSON
@@ -239,6 +248,113 @@
             <p class="hint" id="cat-limit-empty">Например, 15 000 ₸ на еду или 5 000 ₸ на развлечения.</p>
           </section>
 
+          <!-- Совет: прогноз и сравнение с прошлым месяцем [FEATURE:insights] -->
+          <section class="card advice reveal" id="advice-section" aria-labelledby="advice-title" style="--i:1">
+            <div class="card__head">
+              <div class="advice__title">
+                <span class="advice__bulb" aria-hidden="true"><svg class="icon"><use href="#i-bulb"/></svg></span>
+                <h2 class="label" id="advice-title">Совет</h2>
+              </div>
+              <span class="chip chip--muted" id="advice-month"></span>
+            </div>
+            <p class="advice__main" id="advice-main" aria-live="polite"></p>
+
+            <!-- Прогноз до конца месяца -->
+            <div class="advice__block">
+              <p class="label">Прогноз</p>
+              <p class="advice__text" id="advice-forecast"></p>
+              <p class="advice__text advice__text--muted" id="advice-limit"></p>
+            </div>
+
+            <!-- Сравнение с прошлым месяцем -->
+            <div class="advice__block">
+              <p class="label">К прошлому месяцу</p>
+              <p class="advice__total" id="advice-total"></p>
+              <ul class="advice__list" id="advice-list"></ul>
+            </div>
+          </section>
+
+          <!-- Копилка [FEATURE:goal] -->
+          <section class="card goal reveal" id="goal-section" aria-labelledby="goal-title" style="--i:2">
+            <div class="card__head">
+              <h2 class="label goal__title" id="goal-title">
+                <svg class="icon goal__title-icon" aria-hidden="true" focusable="false"><use href="#i-piggy"/></svg>
+                Копилка
+              </h2>
+              <button class="icon-btn goal__edit" type="button" id="goal-edit-btn" aria-label="Изменить цель" title="Изменить цель" hidden>
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-edit"/></svg>
+              </button>
+            </div>
+
+            <!-- Создание или изменение цели -->
+            <form class="goal__setup" id="goal-form" novalidate>
+              <p class="goal__intro" id="goal-intro">Накопите на что-то важное</p>
+              <div class="field" id="goal-name-field">
+                <label class="field__label" for="goal-name-input">На что копим</label>
+                <input class="input" id="goal-name-input" type="text" maxlength="40" placeholder="Например, ноутбук" aria-describedby="goal-name-error">
+                <p class="field__error" id="goal-name-error" aria-live="polite"></p>
+              </div>
+              <div class="field" id="goal-target-field">
+                <label class="field__label" for="goal-target-input">Сколько нужно</label>
+                <div class="input-wrap">
+                  <input class="input" id="goal-target-input" type="number" inputmode="numeric" min="0" step="1000" placeholder="300000" aria-describedby="goal-target-error">
+                  <span class="input-wrap__suffix" aria-hidden="true">₸</span>
+                </div>
+                <p class="field__error" id="goal-target-error" aria-live="polite"></p>
+              </div>
+              <div class="goal__actions">
+                <button class="btn btn--primary" type="submit" id="goal-submit">Создать цель</button>
+                <button class="btn btn--ghost" type="button" id="goal-cancel" hidden>Отмена</button>
+              </div>
+              <button class="btn btn--ghost btn--sm goal__reset" type="button" id="goal-reset" hidden>
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-trash"/></svg>
+                <span id="goal-reset-text">Сбросить цель</span>
+              </button>
+            </form>
+
+            <!-- Прогресс накопления -->
+            <div class="goal__view" id="goal-view" hidden>
+              <p class="goal__name" id="goal-name"></p>
+              <p class="goal__amount">
+                <span class="goal__saved" id="goal-saved">0 ₸</span>
+                <span class="goal__target" id="goal-target">из 0 ₸</span>
+              </p>
+              <div class="progress goal__progress" id="goal-progress" role="progressbar" aria-label="Накоплено от цели" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <span class="progress__bar"></span>
+              </div>
+              <div class="goal__meta">
+                <span class="chip" id="goal-percent">0%</span>
+                <p class="goal__rest" id="goal-rest"></p>
+              </div>
+              <form class="goal__money" id="goal-money-form" novalidate>
+                <div class="field goal__money-field" id="goal-money-field">
+                  <label class="visually-hidden" for="goal-money-input">Сумма для копилки</label>
+                  <div class="input-wrap">
+                    <input class="input" id="goal-money-input" type="number" inputmode="numeric" min="0" step="500" placeholder="5000" aria-describedby="goal-money-error">
+                    <span class="input-wrap__suffix" aria-hidden="true">₸</span>
+                  </div>
+                </div>
+                <button class="btn btn--primary" type="submit" id="goal-add-btn">Отложить</button>
+                <button class="btn btn--ghost" type="button" id="goal-take-btn">Снять</button>
+              </form>
+              <p class="field__error" id="goal-money-error" aria-live="polite"></p>
+            </div>
+          </section>
+
+          <!-- Траты по дням [FEATURE:days] -->
+          <section class="card days reveal" id="days-section" aria-labelledby="days-title" style="--i:6">
+            <div class="card__head">
+              <h2 class="label" id="days-title">Траты по дням</h2>
+              <span class="chip chip--muted" id="days-total">0 ₸</span>
+            </div>
+            <div class="days__chart" id="days-chart" hidden>
+              <p class="days__readout" id="days-readout"></p>
+              <div class="days__plot" id="days-plot"></div>
+              <div class="days__axis" id="days-axis" aria-hidden="true"></div>
+            </div>
+            <p class="empty__text" id="days-empty">В этом месяце расходов пока нет.</p>
+          </section>
+
           <!-- Расходы по категориям -->
           <section class="card categories reveal" id="cat-section" aria-labelledby="cat-title" style="--i:5">
             <div class="card__head">
@@ -274,6 +390,31 @@
                 <h2 class="card__title card__title--xl" id="ops-title">Операции</h2>
               </div>
               <span class="chip chip--muted" id="ops-count" aria-live="polite">Операций: 0</span>
+            </div>
+            <!-- Поиск и фильтр операций [FEATURE:search] -->
+            <div class="ops-toolbar">
+              <div class="ops-search">
+                <svg class="icon ops-search__icon" aria-hidden="true" focusable="false"><use href="#i-search"/></svg>
+                <label class="visually-hidden" for="ops-search-input">Поиск операций</label>
+                <input class="input ops-search__input" type="search" id="ops-search-input" placeholder="Поиск по категории или комментарию" autocomplete="off">
+                <button class="ops-search__clear" type="button" id="ops-search-clear" aria-label="Очистить поиск" hidden>
+                  <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg>
+                </button>
+              </div>
+              <fieldset class="ops-filter">
+                <legend class="visually-hidden">Показывать операции</legend>
+                <input class="ops-filter__input" type="radio" name="ops-type" id="ops-type-all" value="all" checked>
+                <label class="ops-filter__option" for="ops-type-all">Все</label>
+                <input class="ops-filter__input" type="radio" name="ops-type" id="ops-type-income" value="income">
+                <label class="ops-filter__option" for="ops-type-income">Доходы</label>
+                <input class="ops-filter__input" type="radio" name="ops-type" id="ops-type-expense" value="expense">
+                <label class="ops-filter__option" for="ops-type-expense">Расходы</label>
+                <span class="ops-filter__pill" aria-hidden="true"></span>
+              </fieldset>
+            </div>
+            <div class="ops-nothing" id="ops-nothing" hidden>
+              <p>Ничего не найдено</p>
+              <button class="btn btn--secondary ops-nothing__reset" type="button" id="ops-reset">Сбросить</button>
             </div>
             <ul class="ops" id="ops-list"></ul>
             <div class="empty empty--boxed" id="ops-empty">
@@ -366,7 +507,7 @@
         <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
       </button>
     </header>
-    <p class="assistant-privacy">Groq получит доходы, расходы, лимит и суммы категорий за выбранный и прошлый месяцы, ваш вопрос и историю чата. Заметки к операциям не отправляются.</p>
+    <p class="assistant-privacy">Groq получит доходы, расходы, лимит, суммы категорий за выбранный и прошлый месяцы, прогноз и изменения по категориям, ваш вопрос и историю чата. Заметки к операциям не отправляются.</p>
     <div class="assistant-messages" id="assistant-messages" role="log" aria-live="polite" aria-relevant="additions">
       <div class="assistant-message assistant-message--bot">
         <p>Спроси, на что ушло больше всего денег или где можно сэкономить в выбранном месяце.</p>
@@ -386,6 +527,13 @@
   <button class="assistant-launcher" type="button" id="assistant-launcher" aria-label="Открыть ИИ-помощника" aria-expanded="false" aria-controls="assistant-panel">
     <svg class="icon" aria-hidden="true"><use href="#i-robot"/></svg>
   </button>
+
+  <!-- Уведомление об удалении с кнопкой «Отменить» -->
+  <div class="undo-toast" id="undo-toast" role="status" aria-live="polite">
+    <span class="undo-toast__text" id="undo-toast-text"></span>
+    <button class="undo-toast__btn" type="button" id="undo-toast-btn">Отменить</button>
+    <span class="undo-toast__progress" id="undo-toast-progress" aria-hidden="true"></span>
+  </div>
 
   <script src="script.js"></script>
 </body>

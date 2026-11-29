@@ -492,8 +492,10 @@ a { color: inherit; text-decoration: none; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-areas:
     "summary summary form"
+    "advice  goal    form"
     "cat     limit   form"
     "cat     catlim  form"
+    "days    days    form"
     "ops     ops     form";
   align-items: start;
   gap: var(--gap);
@@ -504,6 +506,9 @@ a { color: inherit; text-decoration: none; }
 .cat-limits { grid-area: catlim; align-self: stretch; }
 .categories { grid-area: cat; align-self: stretch; }
 .operations { grid-area: ops; }
+.advice     { grid-area: advice; align-self: stretch; }
+.goal       { grid-area: goal; align-self: stretch; }
+.days       { grid-area: days; }
 .form-card  { grid-area: form; }
 
 /* Форма остаётся на экране при прокрутке, если окно достаточно высокое */
@@ -1731,8 +1736,10 @@ select.input option { color: var(--text); background: var(--surface-solid); }
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas:
       "summary summary"
+      "advice  goal"
       "form    cat"
       "limit   catlim"
+      "days    days"
       "ops     ops";
   }
   .card.form-card { position: relative; top: auto; }
@@ -1785,7 +1792,7 @@ select.input option { color: var(--text); background: var(--surface-solid); }
 
   .grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "summary" "form" "cat" "limit" "catlim" "ops";
+    grid-template-areas: "summary" "advice" "form" "goal" "cat" "limit" "catlim" "days" "ops";
   }
 
   .card { padding: 20px; border-radius: 22px; }
@@ -1993,3 +2000,496 @@ select.input option { color: var(--text); background: var(--surface-solid); }
     max-height: calc(100vh - 120px);
   }
 }
+
+/* ===== [FEATURE:insights] Совет: прогноз и сравнение ===== */
+.advice__title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+/* Лампочка в мягком лаймовом кружке */
+.advice__bulb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  color: var(--lime);
+  background: var(--lime-soft);
+  box-shadow: 0 0 0 1px rgb(215 255 63 / 0.25), 0 8px 24px -8px rgb(215 255 63 / 0.45);
+}
+.advice__bulb .icon { width: 18px; height: 18px; }
+[data-theme="light"] .advice__bulb { color: var(--income); box-shadow: 0 0 0 1px rgb(77 138 0 / 0.2); }
+
+.advice__main {
+  font-family: var(--font-display);
+  font-size: clamp(1.05rem, 0.95rem + 0.4vw, 1.3rem);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.advice__block {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.advice__text { color: var(--text-2); font-size: 13.5px; line-height: 1.45; }
+.advice__text--good { color: var(--income); }
+.advice__text--bad { color: var(--expense); }
+
+.advice__total { color: var(--text-2); font-size: 13.5px; }
+
+.advice__list { display: grid; gap: 6px; }
+
+.advice__row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  animation: fade-up 500ms var(--ease) both;
+  animation-delay: calc(var(--row, 0) * 70ms);
+}
+
+.advice__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.advice__change {
+  flex: none;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.advice__change--up { color: var(--expense); }
+.advice__change--down { color: var(--income); }
+.advice__change--new {
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  color: var(--on-lime);
+  background: var(--lime);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+@media (max-width: 380px) {
+  .advice__bulb { width: 30px; height: 30px; }
+  .advice__row { padding: 6px 8px; }
+}
+/* ===== [/FEATURE:insights] ===== */
+
+/* ===== [FEATURE:undo-anim] Отмена удаления и анимация чисел ===== */
+.undo-toast {
+  position: fixed;
+  z-index: 90;
+  left: 50%;
+  bottom: 28px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 10px 10px 10px 18px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: var(--surface-solid);
+  box-shadow: 0 18px 44px -12px rgb(6 3 18 / 0.5);
+  font-size: 13.5px;
+  /* Скрыто: сдвинуто вниз и прозрачно, кнопка недоступна для Tab */
+  visibility: hidden;
+  opacity: 0;
+  transform: translate(-50%, 16px);
+  transition: opacity 220ms var(--ease), transform 280ms var(--ease), visibility 0s linear 280ms;
+}
+.undo-toast.is-visible {
+  visibility: visible;
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition: opacity 220ms var(--ease), transform 280ms var(--ease-spring), visibility 0s;
+}
+.undo-toast__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.undo-toast__btn {
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--on-lime);
+  background: var(--lime);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 160ms var(--ease);
+}
+.undo-toast__btn:hover { transform: translateY(-1px); }
+.undo-toast__btn:active { transform: scale(0.96); }
+.undo-toast__btn:focus-visible { outline: 2px solid var(--violet-2); outline-offset: 2px; }
+/* Полоска оставшегося времени (5 секунд) */
+.undo-toast__progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 3px;
+  background: var(--lime);
+  transform-origin: left;
+}
+.undo-toast__progress.is-running { animation: undo-progress 5000ms linear forwards; }
+@keyframes undo-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+[data-theme="light"] .undo-toast__progress { background: var(--violet); }
+
+/* На узком экране тост встаёт слева от плавающих кнопок */
+@media (max-width: 720px) {
+  .undo-toast {
+    left: 16px;
+    bottom: 16px;
+    max-width: calc(100vw - 104px);
+    transform: translateY(16px);
+  }
+  .undo-toast.is-visible { transform: none; }
+}
+
+/* Без анимаций полоска времени не нужна: она сразу стала бы пустой */
+@media (prefers-reduced-motion: reduce) {
+  .undo-toast__progress { display: none; }
+}
+/* ===== [/FEATURE:undo-anim] ===== */
+
+/* ===== [FEATURE:search] Поиск и фильтр операций ===== */
+.ops-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Поле поиска с иконкой слева и кнопкой × справа */
+.ops-search {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.ops-search__icon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 17px;
+  height: 17px;
+  color: var(--text-3);
+  transform: translateY(-50%);
+  pointer-events: none;
+  transition: color 200ms var(--ease);
+}
+.ops-search:focus-within .ops-search__icon { color: var(--lime); }
+[data-theme="light"] .ops-search:focus-within .ops-search__icon { color: var(--violet); }
+
+.ops-search__input {
+  height: 40px;
+  padding: 0 40px;
+  border-radius: var(--radius-full);
+  font-size: 14px;
+}
+/* Убираем встроенный крестик браузера, у нас свой */
+.ops-search__input::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+.ops-search__clear {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--text-3);
+  background: transparent;
+  transform: translateY(-50%);
+  cursor: pointer;
+  transition: color 200ms var(--ease), background-color 200ms var(--ease);
+}
+.ops-search__clear:hover { color: var(--text); background: var(--surface-hover); }
+.ops-search__clear:focus-visible { outline: 2px solid var(--lime); outline-offset: 1px; }
+[data-theme="light"] .ops-search__clear:focus-visible { outline-color: var(--violet); }
+.ops-search__clear .icon { width: 15px; height: 15px; }
+
+/* Переключатель «Все / Доходы / Расходы» — уменьшенный .segmented */
+.ops-filter {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--field);
+}
+.ops-filter__input { position: absolute; opacity: 0; pointer-events: none; }
+
+.ops-filter__option {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-full);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 200ms var(--ease);
+}
+.ops-filter__option:hover { color: var(--text); }
+.ops-filter__input:checked + .ops-filter__option { color: var(--on-lime); }
+.ops-filter__input:focus-visible + .ops-filter__option { outline: 2px solid var(--lime); outline-offset: 2px; }
+[data-theme="light"] .ops-filter__input:focus-visible + .ops-filter__option { outline-color: var(--violet); }
+
+/* Плашка выбранного варианта: ездит под подписями */
+.ops-filter__pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: var(--radius-full);
+  background: var(--lime);
+  box-shadow: 0 6px 18px -6px rgb(215 255 63 / 0.6);
+  transition: transform 350ms var(--ease-spring), background 250ms var(--ease);
+}
+.ops-filter:has(#ops-type-income:checked) .ops-filter__pill { transform: translateX(100%); }
+.ops-filter:has(#ops-type-expense:checked) .ops-filter__pill {
+  transform: translateX(200%);
+  background: linear-gradient(135deg, #FF6F82, #E0435E);
+  box-shadow: 0 6px 18px -6px rgb(255 111 130 / 0.6);
+}
+.ops-filter:has(#ops-type-expense:checked) .ops-filter__input:checked + .ops-filter__option { color: #fff; }
+
+/* «Ничего не найдено» */
+.ops-nothing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  background: var(--surface-2);
+  font-size: 14px;
+}
+.ops-nothing__reset { height: 34px; padding: 0 16px; font-size: 13px; }
+
+@media (max-width: 480px) {
+  .ops-search { flex-basis: 100%; }
+  .ops-filter { flex: 1 1 100%; }
+}
+/* ===== [/FEATURE:search] ===== */
+
+/* ===== [FEATURE:days] Траты по дням и экспорт CSV ===== */
+/* Колонка не шире карточки: иначе 30 подписей дней растягивают её на телефоне */
+.days__chart { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.days__chart[hidden] { display: none; }
+
+.days__readout {
+  min-height: 1.4em;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* Столбики и подписи — две строки с одинаковой сеткой, чтобы числа стояли под своими днями */
+.days__plot,
+.days__axis {
+  display: flex;
+  gap: 3px;
+}
+
+.days__plot {
+  position: relative;
+  align-items: flex-end;
+  height: 160px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.days__col {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  min-width: 0;
+  height: 100%;
+  border-radius: 4px 4px 0 0;
+  cursor: default;
+  outline: none;
+}
+.days__col:hover,
+.days__col:focus-visible { background: var(--surface-hover); }
+.days__col:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+
+.days__bar {
+  width: 100%;
+  min-height: 3px;
+  border-radius: 4px 4px 1px 1px;
+  background: linear-gradient(180deg, var(--violet-2), var(--violet));
+  transform-origin: bottom;
+  animation: days-grow 700ms var(--ease) both;
+  animation-delay: calc(var(--d, 0) * 18ms + 200ms);
+}
+.days__bar--zero { background: var(--border-strong); }
+.days__bar--max { background: var(--expense); }
+.days__bar--today { outline: 2px solid var(--lime); outline-offset: 1px; }
+
+[data-theme="light"] .days__bar--today { outline-color: var(--income); }
+
+@keyframes days-grow {
+  from { transform: scaleY(0); }
+  to   { transform: scaleY(1); }
+}
+
+/* Пунктирная линия «норма в день» */
+.days__norm {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px dashed var(--lime);
+  pointer-events: none;
+}
+[data-theme="light"] .days__norm { border-top-color: var(--income); }
+
+.days__norm-label {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: var(--text-2);
+  background: var(--surface-solid);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.days__label {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-align: center;
+}
+.days__label--today { color: var(--text); font-weight: 700; }
+
+@media (max-width: 640px) {
+  .days__plot,
+  .days__axis { gap: 2px; }
+  .days__plot { height: 130px; }
+  .days__label--minor { visibility: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .days__bar { animation: none; }
+}
+/* ===== [/FEATURE:days] ===== */
+
+/* ===== [FEATURE:goal] Копилка ===== */
+.goal { gap: 16px; }
+
+.goal__title { display: inline-flex; align-items: center; gap: 8px; }
+.goal__title-icon { width: 16px; height: 16px; color: var(--lime); }
+[data-theme="light"] .goal__title-icon { color: var(--violet); }
+
+.goal__edit { width: 34px; height: 34px; }
+.goal__edit .icon { width: 16px; height: 16px; }
+
+.goal__setup,
+.goal__view { display: grid; gap: 14px; min-width: 0; }
+
+.goal__intro { color: var(--text-2); font-size: 14px; }
+
+.goal__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.goal__actions .btn { flex: 1 1 auto; justify-content: center; }
+
+.goal__reset { justify-self: start; }
+.goal__reset .icon { width: 14px; height: 14px; }
+.goal__reset--armed,
+.goal__reset--armed:hover { color: var(--expense); border-color: var(--expense-border); background: var(--expense-soft); }
+
+.goal__name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.goal__amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.goal__saved {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 1.3rem + 0.6vw, 1.9rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.goal__target { color: var(--text-3); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+
+/* Толстая полоса прогресса на основе .progress */
+.goal__progress { height: 16px; }
+
+.goal__meta { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.goal__rest { min-width: 0; color: var(--text-2); font-size: 13px; }
+
+/* Поле суммы на всю ширину, под ним «Отложить» и «Снять» (колонка узкая) */
+.goal__money {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.goal__money .btn { justify-content: center; }
+.goal__money-field { grid-column: 1 / -1; }
+
+/* Цель достигнута: лаймовое свечение и один мягкий «пульс» */
+.goal--done { border-color: rgb(215 255 63 / 0.45); }
+.goal--done .goal__saved { color: var(--income); }
+.goal--done .goal__rest { color: var(--income); font-weight: 600; }
+.goal--done .goal__progress .progress__bar {
+  background: linear-gradient(90deg, var(--lime-2), var(--lime));
+  box-shadow: 0 0 22px rgb(215 255 63 / 0.7);
+}
+.goal--done .goal__progress { animation: goal-pulse 1.2s var(--ease) 1; }
+@keyframes goal-pulse {
+  0%   { box-shadow: 0 0 0 0 rgb(215 255 63 / 0.6); }
+  100% { box-shadow: 0 0 0 12px rgb(215 255 63 / 0); }
+}
+[data-theme="light"] .goal--done { border-color: rgb(77 138 0 / 0.35); }
+/* ===== [/FEATURE:goal] ===== */
