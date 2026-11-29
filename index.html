@@ -28,6 +28,18 @@
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9M7 14l5-5 5 5M5 4h14"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/></symbol>
+    <symbol id="i-robot" viewBox="0 0 24 24"><path d="M12 3v2M9 3h6M5 9a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V9Z"/><path d="M3 11v4M21 11v4M9 13h.01M15 13h.01M9 17h6"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-7.2 18-3.9-7.8L2 9.3 21 3Z"/><path d="M9.9 13.2 21 3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-cat-food" viewBox="0 0 24 24"><path d="M4 3v6M7 3v6M10 3v6a3 3 0 0 1-3 3v9M18 3c-2.5 2.2-4 5.1-4 8h4v10M18 11V3"/></symbol>
+    <symbol id="i-cat-transport" viewBox="0 0 24 24"><path d="M5 16V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10M5 11h14M5 16h14M7 20h2M15 20h2M5 16l-2 2v2h4M19 16l2 2v2h-4"/><circle cx="8" cy="14" r=".7"/><circle cx="16" cy="14" r=".7"/></symbol>
+    <symbol id="i-cat-comms" viewBox="0 0 24 24"><path d="M3 9a14 14 0 0 1 18 0M6.5 12.5a9 9 0 0 1 11 0M10 16a3.5 3.5 0 0 1 4 0"/><circle cx="12" cy="20" r=".8"/></symbol>
+    <symbol id="i-cat-study" viewBox="0 0 24 24"><path d="M3 5.5c3.4-1.2 6.4-.7 9 1.5v13c-2.6-2.2-5.6-2.7-9-1.5v-13ZM21 5.5c-3.4-1.2-6.4-.7-9 1.5v13c2.6-2.2 5.6-2.7 9-1.5v-13Z"/><path d="M6 9h3M6 12h3M15 9h3M15 12h3"/></symbol>
+    <symbol id="i-cat-fun" viewBox="0 0 24 24"><path d="M7 8h10a4 4 0 0 1 3.8 5l-1.2 4a2 2 0 0 1-3.2 1l-2.1-1.6h-4.6L7.6 18a2 2 0 0 1-3.2-1l-1.2-4A4 4 0 0 1 7 8Z"/><path d="M7 12v4M5 14h4M16.5 13h.01M18.5 15h.01"/></symbol>
+    <symbol id="i-cat-other" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-cat-scholarship" viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5L2 9Z"/><path d="M6 11v5c3.8 2.8 8.2 2.8 12 0v-5M22 9v7"/></symbol>
+    <symbol id="i-cat-work" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M10 12v2h4v-2"/></symbol>
+    <symbol id="i-cat-family" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-6h-4v6H4a1 1 0 0 1-1-1V10Z"/><path d="M12 12c-1.4-1.6-3.7.3 0 3 3.7-2.7 1.4-4.6 0-3Z"/></symbol>
   </svg>
 
   <!-- Фоновые градиенты -->
@@ -41,11 +53,11 @@
     <!-- Боковая панель -->
     <aside class="sidebar">
       <div class="brand">
-        <span class="brand__mark" aria-hidden="true">₸</span>
-        <span class="brand__text">
-          <span class="brand__name">Бюджет</span>
-          <span class="brand__code">STU—01</span>
-        </span>
+        <img
+          class="brand__logo"
+          src="assets/eduschoolpro-logo.png"
+          alt="EduSchoolPro — Комитет государственных разработчиков"
+        >
       </div>
 
       <nav class="nav" aria-label="Разделы">
@@ -79,6 +91,7 @@
           </button>
           <input type="file" id="import-file" accept=".json,application/json" hidden>
         </div>
+        <p class="footer__status" id="data-message" role="status" aria-live="polite"></p>
       </footer>
     </aside>
 
@@ -200,13 +213,14 @@
                 <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>Активность</p>
                 <h2 class="card__title card__title--xl" id="ops-title">Операции</h2>
               </div>
-              <span class="chip chip--muted" id="ops-count">Операций: 0</span>
+              <span class="chip chip--muted" id="ops-count" aria-live="polite">Операций: 0</span>
             </div>
             <ul class="ops" id="ops-list"></ul>
             <div class="empty empty--boxed" id="ops-empty">
               <span class="empty__icon" aria-hidden="true"><svg class="icon"><use href="#i-list"/></svg></span>
-              <p class="empty__title">Операций пока нет</p>
-              <p class="empty__text">Добавьте первую через форму или быстрый ввод — например, «стипендия 42000».</p>
+              <p class="empty__title" id="ops-empty-title">Операций пока нет</p>
+              <p class="empty__text" id="ops-empty-text">Добавьте первую через форму или быстрый ввод — например, «стипендия 42000».</p>
+              <button class="btn btn--secondary demo-data-btn" type="button" id="demo-data-btn">Загрузить демо-операции</button>
             </div>
           </section>
 
@@ -224,7 +238,7 @@
                 <kbd class="quick__kbd" aria-hidden="true">↵</kbd>
               </div>
               <p class="hint" id="quick-hint">Название и сумма, затем Enter</p>
-              <p class="field__error" id="quick-error"></p>
+              <p class="field__error" id="quick-error" aria-live="polite"></p>
             </form>
 
             <p class="divider">или заполните форму</p>
@@ -241,10 +255,10 @@
                 <div class="field" id="amount-field">
                   <label class="field__label" for="amount-input">Сумма</label>
                   <div class="input-wrap">
-                    <input class="input" id="amount-input" type="number" inputmode="decimal" placeholder="0" aria-describedby="amount-error">
+                    <input class="input" id="amount-input" type="number" inputmode="decimal" min="0" step="any" placeholder="0" aria-describedby="amount-error">
                     <span class="input-wrap__suffix" aria-hidden="true">₸</span>
                   </div>
-                  <p class="field__error" id="amount-error"></p>
+                  <p class="field__error" id="amount-error" aria-live="polite"></p>
                 </div>
                 <div class="field">
                   <label class="field__label" for="category-select">Категория</label>
@@ -272,9 +286,41 @@
     </div>
   </div>
 
-  <!-- Плавающая кнопка: быстрый ввод -->
+  <!-- Плавающая кнопка: добавить операцию -->
   <button class="fab" type="button" id="fab" aria-label="Добавить операцию">
     <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+  </button>
+
+  <section class="assistant-panel" id="assistant-panel" role="dialog" aria-labelledby="assistant-title" aria-modal="false" hidden>
+    <header class="assistant-panel__header">
+      <span class="assistant-avatar" aria-hidden="true"><svg class="icon"><use href="#i-robot"/></svg></span>
+      <div class="assistant-panel__identity">
+        <h2 id="assistant-title">Помощник по бюджету</h2>
+        <p>Ответы по расходам выбранного месяца</p>
+      </div>
+      <button class="assistant-close icon-btn" type="button" id="assistant-close" aria-label="Закрыть помощника">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <p class="assistant-privacy">Groq получит доходы, расходы, лимит и суммы категорий за выбранный и прошлый месяцы, ваш вопрос и историю чата. Заметки к операциям не отправляются.</p>
+    <div class="assistant-messages" id="assistant-messages" role="log" aria-live="polite" aria-relevant="additions">
+      <div class="assistant-message assistant-message--bot">
+        <p>Спроси, на что ушло больше всего денег или где можно сэкономить в выбранном месяце.</p>
+      </div>
+    </div>
+    <button class="assistant-suggestion" type="button" id="assistant-suggestion">На что ушло больше всего?</button>
+    <form class="assistant-form" id="assistant-form">
+      <label class="visually-hidden" for="assistant-input">Ваш вопрос помощнику</label>
+      <textarea class="assistant-input" id="assistant-input" rows="2" maxlength="500" placeholder="Напишите вопрос…" required></textarea>
+      <button class="assistant-send" type="submit" id="assistant-send" aria-label="Отправить вопрос">
+        <svg class="icon" aria-hidden="true"><use href="#i-send"/></svg>
+      </button>
+    </form>
+    <p class="assistant-status" id="assistant-status" role="status" aria-live="polite"></p>
+  </section>
+
+  <button class="assistant-launcher" type="button" id="assistant-launcher" aria-label="Открыть ИИ-помощника" aria-expanded="false" aria-controls="assistant-panel">
+    <svg class="icon" aria-hidden="true"><use href="#i-robot"/></svg>
   </button>
 
   <script src="script.js"></script>
