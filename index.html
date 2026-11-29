@@ -25,7 +25,7 @@
       </div>
       <label class="visually-hidden" for="month-filter">Месяц</label>
       <input class="input header__month" type="month" id="month-filter">
-      <button class="icon-btn theme-toggle" type="button" id="theme-toggle" aria-label="Тёмная тема" aria-pressed="false">
+      <button class="icon-btn theme-toggle" type="button" id="theme-toggle" aria-label="Включить тёмную тему" aria-pressed="false">
         <svg class="icon theme-toggle__moon" aria-hidden="true" focusable="false"><use href="#i-moon"/></svg>
         <svg class="icon theme-toggle__sun" aria-hidden="true" focusable="false"><use href="#i-sun"/></svg>
       </button>
@@ -40,7 +40,7 @@
           <h2 class="summary__label" id="summary-title">Баланс за месяц</h2>
           <span class="badge badge--danger" id="limit-badge" hidden>Лимит превышен</span>
         </div>
-        <p class="summary__value" id="total-balance">0 ₸</p>
+        <p class="summary__value" id="total-balance" aria-live="polite">0 ₸</p>
       </div>
       <dl class="summary__stats">
         <div class="stat stat--income">

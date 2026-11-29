@@ -71,6 +71,59 @@ const ui = {
   importFile: document.getElementById("import-file")
 };
 
+// ===== Тема оформления =====
+const THEME_STORAGE_KEY = "nomad-konkurs-theme";
+
+function setTheme(theme, save = false) {
+  const nextTheme = theme === "dark" ? "dark" : "light";
+  const isDark = nextTheme === "dark";
+
+  document.documentElement.dataset.theme = nextTheme;
+
+  if (ui.themeToggle) {
+    ui.themeToggle.setAttribute("aria-pressed", String(isDark));
+    ui.themeToggle.setAttribute(
+      "aria-label",
+      isDark ? "Включить светлую тему" : "Включить тёмную тему"
+    );
+  }
+
+  if (save) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    } catch {
+      // Тема останется включённой до закрытия вкладки, если хранилище недоступно.
+    }
+  }
+}
+
+function getSavedTheme() {
+  try {
+    const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+    if (savedTheme === "dark" || savedTheme === "light") return savedTheme;
+  } catch {
+    // Используем тему из HTML, если браузер не разрешает localStorage.
+  }
+
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+}
+
+if (ui.themeToggle) {
+  ui.themeToggle.addEventListener("click", () => {
+    const nextTheme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    setTheme(nextTheme, true);
+  });
+}
+
+setTheme(getSavedTheme());
+
+// Сразу показываем текущий месяц в фильтре.
+if (ui.monthFilter && !ui.monthFilter.value) {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  ui.monthFilter.value = `${now.getFullYear()}-${month}`;
+}
+
 // Проверяем, что каждый элемент нашёлся: опечатка в id сразу видна в консоли
 function checkElements() {
   for (const name in ui) {
