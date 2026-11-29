@@ -186,8 +186,8 @@ class BudgetHandler(BaseHTTPRequestHandler):
             file_path = ROOT / "style.css"
         elif path == "/script.js":
             file_path = ROOT / "script.js"
-        elif path == "/assets/eduschoolpro-logo.png":
-            file_path = ROOT / "assets" / "eduschoolpro-logo.png"
+        elif path == "/assets/educashpro-logo.png":
+            file_path = ROOT / "assets" / "educashpro-logo.png"
         else:
             self.send_json(404, {"error": "Страница не найдена."})
             return

@@ -258,11 +258,12 @@ a { color: inherit; text-decoration: none; }
 .brand__logo {
   display: block;
   width: 100%;
-  max-width: 250px;
-  aspect-ratio: 4.9 / 1;
-  object-fit: cover;
-  object-position: center;
-  border-radius: 8px;
+  max-width: 196px;
+  height: auto;
+}
+
+[data-theme="light"] .brand__logo {
+  filter: brightness(0.16);
 }
 
 .nav { display: grid; gap: 4px; }
