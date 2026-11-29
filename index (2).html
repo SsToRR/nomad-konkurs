@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Бюджет студента</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Спрайт иконок -->
+  <svg class="visually-hidden" aria-hidden="true" focusable="false">
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></symbol>
+  </svg>
+
+  <!-- Шапка -->
+  <header class="header">
+    <div class="container header__inner">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true">₸</span>
+        <h1 class="brand__name">Бюджет студента</h1>
+      </div>
+      <label class="visually-hidden" for="month-filter">Месяц</label>
+      <input class="input header__month" type="month" id="month-filter">
+      <button class="icon-btn theme-toggle" type="button" id="theme-toggle" aria-label="Тёмная тема" aria-pressed="false">
+        <svg class="icon theme-toggle__moon" aria-hidden="true" focusable="false"><use href="#i-moon"/></svg>
+        <svg class="icon theme-toggle__sun" aria-hidden="true" focusable="false"><use href="#i-sun"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="container main">
+    <!-- Итоги -->
+    <section class="card summary" id="summary" aria-labelledby="summary-title">
+      <div class="summary__balance">
+        <div class="summary__top">
+          <h2 class="summary__label" id="summary-title">Баланс за месяц</h2>
+          <span class="badge badge--danger" id="limit-badge" hidden>Лимит превышен</span>
+        </div>
+        <p class="summary__value" id="total-balance">0 ₸</p>
+      </div>
+      <dl class="summary__stats">
+        <div class="stat stat--income">
+          <dt class="stat__label">Доходы</dt>
+          <dd class="stat__value" id="total-income">0 ₸</dd>
+        </div>
+        <div class="stat stat--expense">
+          <dt class="stat__label">Расходы</dt>
+          <dd class="stat__value" id="total-expense">0 ₸</dd>
+        </div>
+      </dl>
+    </section>
+
+    <div class="layout">
+      <div class="layout__col">
+        <!-- Лимит на месяц -->
+        <section class="card" aria-labelledby="limit-title">
+          <div class="card__head">
+            <h2 class="card__title" id="limit-title">Лимит на месяц</h2>
+            <span class="badge" id="limit-percent">0%</span>
+          </div>
+          <div class="field">
+            <label class="field__label" for="limit-input">Сумма лимита</label>
+            <div class="input-wrap">
+              <input class="input" id="limit-input" type="number" inputmode="numeric" min="0" step="500" placeholder="Например, 35000">
+              <span class="input-wrap__suffix" aria-hidden="true">₸</span>
+            </div>
+          </div>
+          <div class="progress" id="limit-progress" role="progressbar" aria-label="Использовано лимита" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="progress__bar"></span>
+          </div>
+          <dl class="kv">
+            <div class="kv__item">
+              <dt class="kv__term">Потрачено</dt>
+              <dd class="kv__value" id="limit-spent">0 ₸</dd>
+            </div>
+            <div class="kv__item">
+              <dt class="kv__term">Остаток</dt>
+              <dd class="kv__value" id="limit-rest">0 ₸</dd>
+            </div>
+          </dl>
+          <div class="notice" id="limit-warning" role="alert" hidden>
+            <svg class="icon notice__icon" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg>
+            <p class="notice__text" id="limit-warning-text"></p>
+          </div>
+        </section>
+
+        <!-- Сколько можно тратить в день -->
+        <section class="card card--accent" aria-labelledby="daily-title">
+          <h2 class="card__title" id="daily-title">Сколько можно тратить в день</h2>
+          <p class="daily__text" id="daily-text">Укажите дату следующего поступления</p>
+          <div class="field">
+            <label class="field__label" for="next-income-input">Дата следующего поступления</label>
+            <input class="input" id="next-income-input" type="date" aria-describedby="daily-hint">
+            <p class="hint" id="daily-hint">Считаем от остатка лимита</p>
+          </div>
+        </section>
+
+        <!-- Добавление и редактирование операции -->
+        <section class="card" id="form-card" aria-labelledby="form-title">
+          <div class="card__head">
+            <h2 class="card__title" id="form-title">Новая операция</h2>
+            <span class="badge" id="edit-badge" hidden>Редактирование</span>
+          </div>
+
+          <form class="field" id="quick-form" novalidate>
+            <label class="field__label" for="quick-input">Быстрый ввод</label>
+            <input class="input" id="quick-input" type="text" placeholder="например: обед 1800" autocomplete="off" enterkeyhint="send" aria-describedby="quick-hint quick-error">
+            <p class="hint" id="quick-hint">Название и сумма, затем Enter</p>
+            <p class="field__error" id="quick-error"></p>
+          </form>
+
+          <p class="divider">или заполните форму</p>
+
+          <form class="op-form" id="op-form" novalidate>
+            <fieldset class="segmented">
+              <legend class="visually-hidden">Тип операции</legend>
+              <input class="segmented__input" type="radio" name="type" id="type-income" value="income">
+              <label class="segmented__option segmented__option--income" for="type-income">Доход</label>
+              <input class="segmented__input" type="radio" name="type" id="type-expense" value="expense" checked>
+              <label class="segmented__option segmented__option--expense" for="type-expense">Расход</label>
+            </fieldset>
+            <div class="op-form__grid">
+              <div class="field" id="amount-field">
+                <label class="field__label" for="amount-input">Сумма</label>
+                <div class="input-wrap">
+                  <input class="input" id="amount-input" type="number" inputmode="decimal" placeholder="0" aria-describedby="amount-error">
+                  <span class="input-wrap__suffix" aria-hidden="true">₸</span>
+                </div>
+                <p class="field__error" id="amount-error"></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="category-select">Категория</label>
+                <div class="select-wrap">
+                  <select class="input" id="category-select"></select>
+                </div>
+              </div>
+              <div class="field">
+                <label class="field__label" for="date-input">Дата</label>
+                <input class="input" id="date-input" type="date">
+              </div>
+              <div class="field">
+                <label class="field__label" for="note-input">Комментарий</label>
+                <input class="input" id="note-input" type="text" maxlength="100" placeholder="Необязательно">
+              </div>
+            </div>
+            <div class="op-form__actions">
+              <button class="btn btn--primary" type="submit" id="submit-btn">Добавить</button>
+              <button class="btn btn--secondary" type="button" id="cancel-btn" hidden>Отмена</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <div class="layout__col">
+        <!-- Расходы по категориям -->
+        <section class="card" aria-labelledby="cat-title">
+          <h2 class="card__title" id="cat-title">Расходы по категориям</h2>
+          <div class="breakdown" id="chart-block" hidden>
+            <div class="donut" id="chart" role="img" aria-label="Диаграмма расходов по категориям">
+              <div class="donut__hole">
+                <span class="donut__label">Расходы</span>
+                <span class="donut__value" id="chart-total">0 ₸</span>
+              </div>
+            </div>
+            <ul class="legend" id="legend"></ul>
+          </div>
+          <div class="empty" id="chart-empty">
+            <div class="donut donut--empty" aria-hidden="true">
+              <div class="donut__hole">
+                <span class="donut__label">Расходы</span>
+                <span class="donut__value">0 ₸</span>
+              </div>
+            </div>
+            <p class="empty__title">За выбранный месяц расходов нет</p>
+            <p class="empty__text">Когда появятся расходы, здесь будет видно, на что уходят деньги.</p>
+          </div>
+        </section>
+
+        <!-- Список операций -->
+        <section class="card" aria-labelledby="ops-title">
+          <div class="card__head">
+            <h2 class="card__title" id="ops-title">Операции</h2>
+            <span class="card__meta" id="ops-count">Операций: 0</span>
+          </div>
+          <ul class="ops" id="ops-list"></ul>
+          <div class="empty empty--boxed" id="ops-empty">
+            <p class="empty__title">Операций пока нет</p>
+            <p class="empty__text">Добавьте первую через форму или быстрый ввод — например, «стипендия 42000».</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- Футер -->
+  <footer class="footer">
+    <div class="container footer__inner">
+      <p class="footer__text">Данные хранятся только в этом браузере</p>
+      <div class="footer__actions">
+        <button class="btn btn--secondary" type="button" id="export-btn">Экспорт JSON</button>
+        <button class="btn btn--secondary" type="button" id="import-btn">Импорт JSON</button>
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
