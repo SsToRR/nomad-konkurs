@@ -124,6 +124,43 @@ if (ui.monthFilter && !ui.monthFilter.value) {
   ui.monthFilter.value = `${now.getFullYear()}-${month}`;
 }
 
+// ===== Навигация и плавающая кнопка =====
+// Кнопка «+» прокручивает к форме и ставит курсор в быстрый ввод.
+const fab = document.getElementById("fab");
+if (fab) {
+  fab.addEventListener("click", () => {
+    ui.formCard.scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(() => ui.quickInput.focus({ preventScroll: true }), 350);
+  });
+}
+
+// Подсвечиваем пункт меню того раздела, который сейчас на экране:
+// активен последний раздел, чей верх уже поднялся выше трети экрана.
+const navLinks = Array.from(document.querySelectorAll(".nav__link"));
+const navTargets = navLinks
+  .map((link) => ({ link, section: document.querySelector(link.getAttribute("href")) }))
+  .filter((item) => item.section);
+
+function updateActiveNav() {
+  const line = window.innerHeight * 0.33;
+  let active = navTargets[0];
+  let bestTop = -Infinity;
+  navTargets.forEach((item) => {
+    const top = Math.round(item.section.getBoundingClientRect().top);
+    if (top <= line && top > bestTop) {
+      bestTop = top;
+      active = item;
+    }
+  });
+  navTargets.forEach((item) => item.link.classList.toggle("is-active", item === active));
+}
+
+if (navTargets.length) {
+  window.addEventListener("scroll", updateActiveNav, { passive: true });
+  window.addEventListener("resize", updateActiveNav);
+  updateActiveNav();
+}
+
 // Проверяем, что каждый элемент нашёлся: опечатка в id сразу видна в консоли
 function checkElements() {
   for (const name in ui) {
